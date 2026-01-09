@@ -1,5 +1,4 @@
 name: Bandit SAST Scan
-
 on:
   pull_request: # Runs on pull requests
   push:
@@ -32,6 +31,9 @@ jobs:
 
   triageAndRemediation:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
