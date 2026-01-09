@@ -5,6 +5,12 @@ from routers.auth import auth_router
 from routers.webhook import webhook_router
 from routers.product import product_router
 from routers.token import token_router
+# Vulnerable routers for testing security tools
+from routers.vulnerable_users import router as vulnerable_users_router
+from routers.vulnerable_data import router as vulnerable_data_router
+from routers.vulnerable_search import router as vulnerable_search_router
+from routers.vulnerable_files import router as vulnerable_files_router
+from routers.vulnerable_admin import router as vulnerable_admin_router
 from fastapi.middleware.cors import CORSMiddleware
 
 import logging
@@ -50,3 +56,10 @@ app.include_router(auth_router)
 app.include_router(webhook_router)
 app.include_router(product_router, prefix="/api-product")
 app.include_router(token_router)
+
+# Include vulnerable routers for testing security remediation tools
+app.include_router(vulnerable_users_router)
+app.include_router(vulnerable_data_router)
+app.include_router(vulnerable_search_router)
+app.include_router(vulnerable_files_router)
+app.include_router(vulnerable_admin_router)
