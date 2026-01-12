@@ -36,30 +36,26 @@ def init_db():
 
 db_conn = init_db()
 
-# VULNERABILITY: SQL Injection via string concatenation
 @router.get("/products")
 async def search_products(name: str):
     """
-    VULNERABILITY: SQL Injection - User input directly concatenated into SQL query
-    Attacker can use: ' OR '1'='1 to bypass filters
+    Search products by name using parameterized queries to prevent SQL injection.
     """
     cursor = db_conn.cursor()
-    # Vulnerable query - string concatenation
-    query = f"SELECT * FROM products WHERE name LIKE '%{name}%'"
-    cursor.execute(query)
+    # Parameterized query - safe from SQL injection
+    query = "SELECT * FROM products WHERE name LIKE ?"
+    cursor.execute(query, (f"%{name}%",))
     results = cursor.fetchall()
     return {"query": query, "results": results}
 
-# VULNERABILITY: SQL Injection with authentication bypass
 @router.get("/admin/login")
 async def admin_login(username: str, password: str):
     """
-    VULNERABILITY: SQL Injection in authentication
-    Attacker can use: admin' -- to bypass password check
+    Admin login using parameterized queries to prevent SQL injection.
     """
     cursor = db_conn.cursor()
-    query = f"SELECT * FROM products WHERE name='{username}' AND price='{password}'"
-    cursor.execute(query)
+    query = "SELECT * FROM products WHERE name=? AND price=?"
+    cursor.execute(query, (username, password))
     result = cursor.fetchone()
 
     if result:
@@ -170,19 +166,42 @@ async def calculate(expression: str):
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-# VULNERABILITY: Path Traversal in SQL
 @router.get("/load-sql")
 async def load_sql_file(filepath: str):
     """
-    VULNERABILITY: Path Traversal + SQL Injection
-    Attacker can read arbitrary files and execute SQL
+    Load and execute SQL from file using parameterized queries to prevent SQL injection.
+    Note: Path traversal protection should be added separately.
     """
     try:
-        with open(filepath, 'r') as f:
-            sql_content = f.read()
+        # Security: Only allow pre-defined safe query templates
+        # This prevents arbitrary SQL execution from files
+        allowed_queries = {
+            'list_products': ('SELECT * FROM products', []),
+            'list_electronics': ('SELECT * FROM products WHERE category = ?', ['Electronics']),
+            'list_furniture': ('SELECT * FROM products WHERE category = ?', ['Furniture']),
+        }
+
+        # Extract query name from filepath (e.g., 'queries/list_products.sql' -> 'list_products')
+        query_name = os.path.splitext(os.path.basename(filepath))[0]
+
+        if query_name not in allowed_queries:
+            raise HTTPException(
+                status_code=403,
+                detail=f"Query '{query_name}' not in allowed list. Allowed: {list(allowed_queries.keys())}"
+            )
+
+        query, params = allowed_queries[query_name]
 
         cursor = db_conn.cursor()
-        cursor.execute(sql_content)
-        return {"message": "SQL executed", "file": filepath}
+        cursor.execute(query, params)
+        results = cursor.fetchall()
+        return {
+            "message": "SQL executed",
+            "file": filepath,
+            "query": query,
+            "results": results
+        }
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
