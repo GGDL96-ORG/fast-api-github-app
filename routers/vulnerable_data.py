@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel
 import hashlib
 import base64
-import pickle
+import json
 import os
 
 router = APIRouter(prefix="/vulnerable/data", tags=["vulnerable-data"])
@@ -93,16 +93,16 @@ async def secure_encrypt(data: str):
     encrypted = weak_encrypt(data, ENCRYPTION_KEY)
     return {"encrypted": encrypted, "key_hint": "Check the source code"}
 
-# VULNERABILITY: Insecure deserialization
+# FIXED: Secure deserialization using JSON
 @router.post("/deserialize")
 async def deserialize_object(data: str):
     """
-    VULNERABILITY: Insecure deserialization using pickle
-    Can lead to arbitrary code execution
+    Fixed: Using JSON for safe deserialization
+    JSON cannot execute arbitrary code, preventing remote code execution attacks
     """
     try:
         decoded = base64.b64decode(data)
-        obj = pickle.loads(decoded)
+        obj = json.loads(decoded)
         return {"result": str(obj)}
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
