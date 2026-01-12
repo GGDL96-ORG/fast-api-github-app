@@ -8,6 +8,9 @@ import sqlite3
 import subprocess
 import os
 import xml.etree.ElementTree as ET
+import ast
+import operator
+from jinja2.sandbox import SandboxedEnvironment
 
 router = APIRouter(prefix="/vulnerable/search", tags=["vulnerable-search"])
 
@@ -35,6 +38,55 @@ def init_db():
     return conn
 
 db_conn = init_db()
+
+# Safe math expression evaluator
+def safe_eval_math(expression: str):
+    """
+    Safely evaluate mathematical expressions using AST parsing.
+    Only allows basic arithmetic operations and numbers.
+    """
+    # Whitelist of allowed operations
+    allowed_operators = {
+        ast.Add: operator.add,
+        ast.Sub: operator.sub,
+        ast.Mult: operator.mul,
+        ast.Div: operator.truediv,
+        ast.Mod: operator.mod,
+        ast.Pow: operator.pow,
+        ast.FloorDiv: operator.floordiv,
+        ast.USub: operator.neg,
+        ast.UAdd: operator.pos,
+    }
+
+    def eval_node(node):
+        if isinstance(node, ast.Constant):
+            # Handle numeric constants
+            if isinstance(node.value, (int, float)):
+                return node.value
+            raise ValueError(f"Unsupported constant type: {type(node.value)}")
+        elif isinstance(node, ast.BinOp):
+            # Binary operations (e.g., 2 + 3)
+            left = eval_node(node.left)
+            right = eval_node(node.right)
+            op_type = type(node.op)
+            if op_type not in allowed_operators:
+                raise ValueError(f"Unsupported operation: {op_type.__name__}")
+            return allowed_operators[op_type](left, right)
+        elif isinstance(node, ast.UnaryOp):
+            # Unary operations (e.g., -5)
+            operand = eval_node(node.operand)
+            op_type = type(node.op)
+            if op_type not in allowed_operators:
+                raise ValueError(f"Unsupported operation: {op_type.__name__}")
+            return allowed_operators[op_type](operand)
+        else:
+            raise ValueError(f"Unsupported expression type: {type(node).__name__}")
+
+    try:
+        tree = ast.parse(expression, mode='eval')
+        return eval_node(tree.body)
+    except SyntaxError as e:
+        raise ValueError(f"Invalid expression syntax: {str(e)}")
 
 # VULNERABILITY: SQL Injection via string concatenation
 @router.get("/products")
@@ -146,12 +198,15 @@ async def parse_xml(xml_data: str):
 @router.get("/render")
 async def render_template(template: str):
     """
-    VULNERABILITY: Server-Side Template Injection (SSTI)
-    Attacker can use: {{7*7}} or {{config.items()}}
+    FIXED: Replaced eval() with Jinja2 SandboxedEnvironment
+    Uses sandboxed template rendering to prevent code execution
+    Prevents Server-Side Template Injection (SSTI) attacks
     """
     try:
-        # Using eval is extremely dangerous
-        result = eval(f"f'{template}'")
+        # Use Jinja2 sandboxed environment for safe template rendering
+        env = SandboxedEnvironment()
+        jinja_template = env.from_string(template)
+        result = jinja_template.render()
         return {"rendered": result}
     except Exception as e:
         return {"error": str(e)}
@@ -160,13 +215,15 @@ async def render_template(template: str):
 @router.post("/calculate")
 async def calculate(expression: str):
     """
-    VULNERABILITY: Code Injection via eval
-    Attacker can execute arbitrary Python code
-    Example: __import__('os').system('cat /etc/passwd')
+    FIXED: Replaced eval with safe_eval_math using AST parsing
+    Only allows mathematical operations with a whitelist of safe operators
+    Prevents arbitrary code execution while preserving calculator functionality
     """
     try:
-        result = eval(expression)
+        result = safe_eval_math(expression)
         return {"expression": expression, "result": result}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
