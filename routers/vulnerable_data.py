@@ -8,6 +8,7 @@ import hashlib
 import base64
 import pickle
 import os
+import bcrypt
 
 router = APIRouter(prefix="/vulnerable/data", tags=["vulnerable-data"])
 
@@ -27,15 +28,15 @@ passwords_db = {
     "user2": "qwerty"
 }
 
-# VULNERABILITY: Using weak hashing algorithm (MD5)
+# Fixed: Using secure bcrypt hashing algorithm
 @router.post("/register")
 async def register_user(credentials: UserCredentials):
     """
-    VULNERABILITY: Using MD5 for password hashing
-    MD5 is cryptographically broken and vulnerable to rainbow table attacks
+    Fixed: Using bcrypt for password hashing
+    bcrypt provides salted hashing with configurable work factor
     """
-    # Using MD5 (weak algorithm)
-    hashed_password = hashlib.md5(credentials.password.encode()).hexdigest()
+    # Using bcrypt (secure algorithm with salt and work factor)
+    hashed_password = bcrypt.hashpw(credentials.password.encode(), bcrypt.gensalt()).decode('utf-8')
 
     passwords_db[credentials.username] = hashed_password
     return {"message": "User registered", "hash": hashed_password}
