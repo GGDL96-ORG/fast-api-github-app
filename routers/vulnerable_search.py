@@ -7,7 +7,7 @@ from typing import Optional
 import sqlite3
 import subprocess
 import os
-import xml.etree.ElementTree as ET
+import defusedxml.ElementTree as ET
 
 router = APIRouter(prefix="/vulnerable/search", tags=["vulnerable-search"])
 
@@ -128,12 +128,11 @@ async def nosql_search(query: dict):
 @router.post("/parse-xml")
 async def parse_xml(xml_data: str):
     """
-    VULNERABILITY: XML External Entity (XXE) Injection
-    Attacker can include external entities to read local files
-    Example: <!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>
+    FIXED: XML External Entity (XXE) Injection
+    Now using defusedxml library which disables external entity processing
     """
     try:
-        # Parser with XXE vulnerability (external entities enabled)
+        # Secure parser using defusedxml (external entities disabled)
         root = ET.fromstring(xml_data)
         result = []
         for child in root:
