@@ -5,6 +5,7 @@ This module contains intentionally vulnerable code for testing purposes.
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel
 import hashlib
+import bcrypt
 import base64
 import pickle
 import os
@@ -20,22 +21,19 @@ class CreditCard(BaseModel):
     cvv: str
     expiry: str
 
-# VULNERABILITY: Storing passwords in plain text
-passwords_db = {
-    "admin": "Admin123!",
-    "user1": "password123",
-    "user2": "qwerty"
-}
+# FIXED: Password storage migrated to bcrypt
+# Previous plaintext passwords cleared - users must re-register
+passwords_db = {}
 
-# VULNERABILITY: Using weak hashing algorithm (MD5)
+# FIXED: Using secure password hashing with bcrypt
 @router.post("/register")
 async def register_user(credentials: UserCredentials):
     """
-    VULNERABILITY: Using MD5 for password hashing
-    MD5 is cryptographically broken and vulnerable to rainbow table attacks
+    FIXED: Using bcrypt for secure password hashing
+    bcrypt provides adaptive hashing with built-in salting
     """
-    # Using MD5 (weak algorithm)
-    hashed_password = hashlib.md5(credentials.password.encode()).hexdigest()
+    # Using bcrypt (secure algorithm with automatic salting)
+    hashed_password = bcrypt.hashpw(credentials.password.encode(), bcrypt.gensalt()).decode()
 
     passwords_db[credentials.username] = hashed_password
     return {"message": "User registered", "hash": hashed_password}
@@ -145,7 +143,9 @@ async def login(credentials: UserCredentials):
     logger.info(f"Login attempt - Username: {credentials.username}, Password: {credentials.password}")
 
     if credentials.username in passwords_db:
-        if passwords_db[credentials.username] == credentials.password:
+        stored_hash = passwords_db[credentials.username]
+        # FIXED: Using bcrypt for secure password verification
+        if bcrypt.checkpw(credentials.password.encode(), stored_hash.encode()):
             logger.info(f"Successful login for {credentials.username}")
             return {"message": "Login successful"}
 
