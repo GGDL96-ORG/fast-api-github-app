@@ -234,16 +234,16 @@ async def embeddable_page():
 
 import os
 
-# VULNERABILITY: XML External Entity (XXE)
+# Fixed: XML External Entity (XXE)
 @router.post("/parse-config")
 async def parse_xml_config(xml_data: str):
     """
-    VULNERABILITY: XXE in XML parsing
-    Can read local files
+    Fixed: Secure XML parsing using defusedxml
+    Prevents XXE attacks by disabling external entity processing
     """
-    import xml.etree.ElementTree as ET
+    import defusedxml.ElementTree as ET
     try:
-        # Vulnerable XML parser
+        # Secure XML parser - defusedxml prevents XXE attacks
         root = ET.fromstring(xml_data)
         return {"config": ET.tostring(root).decode()}
     except Exception as e:
