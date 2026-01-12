@@ -73,12 +73,12 @@ async def ping_host(host: str):
     VULNERABILITY: Command Injection - User input passed directly to shell
     Attacker can use: 8.8.8.8; cat /etc/passwd
     """
-    # Directly using user input in shell command
-    command = f"ping -c 4 {host}"
+    # Use list format to prevent shell injection
+    command_list = ["ping", "-c", "4", host]
     try:
-        result = subprocess.run(command, shell=True, capture_output=True, text=True, timeout=5)
+        result = subprocess.run(command_list, shell=False, capture_output=True, text=True, timeout=5)
         return {
-            "command": command,
+            "command": " ".join(command_list),
             "output": result.stdout,
             "errors": result.stderr
         }
@@ -92,9 +92,9 @@ async def backup_file(filename: str):
     VULNERABILITY: Command Injection through file operations
     Attacker can inject: file.txt && rm -rf /
     """
-    command = f"tar -czf backup.tar.gz {filename}"
-    result = subprocess.run(command, shell=True, capture_output=True, text=True)
-    return {"command": command, "status": result.returncode}
+    command_list = ["tar", "-czf", "backup.tar.gz", filename]
+    result = subprocess.run(command_list, shell=False, capture_output=True, text=True)
+    return {"command": " ".join(command_list), "status": result.returncode}
 
 # VULNERABILITY: LDAP Injection
 @router.get("/ldap/search")
