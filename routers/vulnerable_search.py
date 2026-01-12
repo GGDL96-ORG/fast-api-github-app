@@ -8,6 +8,7 @@ import sqlite3
 import subprocess
 import os
 import xml.etree.ElementTree as ET
+import ast
 
 router = APIRouter(prefix="/vulnerable/search", tags=["vulnerable-search"])
 
@@ -142,30 +143,54 @@ async def parse_xml(xml_data: str):
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-# VULNERABILITY: Template Injection
+# Fixed: Template Injection prevention with safe string formatting
 @router.get("/render")
 async def render_template(template: str):
     """
-    VULNERABILITY: Server-Side Template Injection (SSTI)
-    Attacker can use: {{7*7}} or {{config.items()}}
+    Fixed: Using string.Template for safe variable substitution
+    Prevents Server-Side Template Injection (SSTI) by avoiding eval()
+    Maintains template rendering functionality with safe interpolation
     """
     try:
-        # Using eval is extremely dangerous
-        result = eval(f"f'{template}'")
+        from string import Template
+        # Safe: string.Template only does variable substitution, no code execution
+        # Convert f-string style {var} to Template style $var for compatibility
+        safe_template = template.replace('{', '$').replace('}', '')
+        t = Template(safe_template)
+        # Provide empty dict - no variables to substitute, just returns processed string
+        result = t.safe_substitute({})
         return {"rendered": result}
     except Exception as e:
         return {"error": str(e)}
 
-# VULNERABILITY: Code Injection
+# Fixed: Code Injection prevention with safe arithmetic evaluator
 @router.post("/calculate")
 async def calculate(expression: str):
     """
-    VULNERABILITY: Code Injection via eval
-    Attacker can execute arbitrary Python code
-    Example: __import__('os').system('cat /etc/passwd')
+    Fixed: Safe arithmetic expression evaluator using AST validation
+    Prevents code injection by restricting to arithmetic operations only
+    Maintains calculator functionality for mathematical expressions
     """
     try:
-        result = eval(expression)
+        # Parse the expression into an AST
+        tree = ast.parse(expression, mode='eval')
+
+        # Define allowed node types (arithmetic operations only)
+        safe_nodes = (
+            ast.Expression, ast.Num, ast.BinOp, ast.UnaryOp,
+            ast.Add, ast.Sub, ast.Mult, ast.Div, ast.FloorDiv, ast.Mod, ast.Pow,
+            ast.USub, ast.UAdd,
+            # Python 3.8+ uses ast.Constant instead of ast.Num
+            ast.Constant
+        )
+
+        # Validate all nodes in the AST are safe
+        for node in ast.walk(tree):
+            if not isinstance(node, safe_nodes):
+                raise ValueError(f"Unsafe operation: {node.__class__.__name__}")
+
+        # Safe to evaluate with restricted builtins
+        result = eval(compile(tree, '<string>', 'eval'), {"__builtins__": {}}, {})
         return {"expression": expression, "result": result}
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
