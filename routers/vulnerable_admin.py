@@ -10,7 +10,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from typing import Optional
 import requests
 import jwt
-import hashlib
+import secrets
 from datetime import datetime, timedelta
 
 router = APIRouter(prefix="/vulnerable/admin", tags=["vulnerable-admin"])
@@ -44,8 +44,8 @@ async def admin_login(username: str, password: str, response: Response):
     if username == ADMIN_USERNAME and password == ADMIN_PASSWORD:
         failed_login_attempts[username] = 0
 
-        # VULNERABILITY: Predictable session token
-        session_token = hashlib.md5(f"{username}{datetime.now()}".encode()).hexdigest()
+        # Generate cryptographically secure session token
+        session_token = secrets.token_hex(32)
         active_sessions[session_token] = username
 
         # VULNERABILITY: Session token in URL
@@ -66,7 +66,7 @@ async def create_session(user_id: str):
     VULNERABILITY: Session fixation - Accepts user-provided session ID
     Attacker can set their own session ID
     """
-    session_id = hashlib.md5(user_id.encode()).hexdigest()
+    session_id = secrets.token_hex(32)
     active_sessions[session_id] = user_id
     return {"session_id": session_id}
 
