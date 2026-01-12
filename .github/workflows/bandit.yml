@@ -4,7 +4,7 @@ on:
   push:
     branches:
       - main # Adjust this branch to your default branch as needed
-      - feature/test-push-2
+      - vulns-to-fix-with-bandit-file-prod
 
 jobs:
   triageAndRemediation:
@@ -13,20 +13,7 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Checkout submit-run-action
-        uses: actions/checkout@v4
-        with:
-          repository: AppSecureAI/submit-run-action
-          token: ${{ secrets.ACTION_PAT }}
-          path: .github/actions/submit-run-action
-          ref: main
-
       - name: Run AppSecAI
-        uses: ./.github/actions/submit-run-action
+        uses: AppSecureAI/automation-action@v1
         with:
           file: bandit_file.json
