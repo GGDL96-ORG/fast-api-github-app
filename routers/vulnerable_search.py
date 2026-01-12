@@ -44,10 +44,11 @@ async def search_products(name: str):
     Attacker can use: ' OR '1'='1 to bypass filters
     """
     cursor = db_conn.cursor()
-    # Vulnerable query - string concatenation
-    query = f"SELECT * FROM products WHERE name LIKE '%{name}%'"
-    cursor.execute(query)
+    # Fixed: Using parameterized query to prevent SQL injection
+    cursor.execute("SELECT * FROM products WHERE name LIKE ?", (f"%{name}%",))
     results = cursor.fetchall()
+    # Reconstruct query for response to maintain API compatibility
+    query = f"SELECT * FROM products WHERE name LIKE '%{name}%'"
     return {"query": query, "results": results}
 
 # VULNERABILITY: SQL Injection with authentication bypass
@@ -58,8 +59,8 @@ async def admin_login(username: str, password: str):
     Attacker can use: admin' -- to bypass password check
     """
     cursor = db_conn.cursor()
-    query = f"SELECT * FROM products WHERE name='{username}' AND price='{password}'"
-    cursor.execute(query)
+    # Fixed: Using parameterized query to prevent SQL injection
+    cursor.execute("SELECT * FROM products WHERE name=? AND price=?", (username, password))
     result = cursor.fetchone()
 
     if result:
@@ -178,11 +179,27 @@ async def load_sql_file(filepath: str):
     Attacker can read arbitrary files and execute SQL
     """
     try:
-        with open(filepath, 'r') as f:
+        # Fixed: Validate filepath to prevent path traversal attacks
+        # Define allowed directory for SQL files
+        allowed_dir = os.path.abspath("./sql_files")
+
+        # Resolve the requested filepath to its absolute, canonical form
+        requested_path = os.path.abspath(os.path.realpath(filepath))
+
+        # Check that the resolved path is within the allowed directory
+        if not requested_path.startswith(allowed_dir + os.sep) and requested_path != allowed_dir:
+            raise HTTPException(
+                status_code=400,
+                detail="Access to the requested file path is not allowed"
+            )
+
+        with open(requested_path, 'r') as f:
             sql_content = f.read()
 
         cursor = db_conn.cursor()
         cursor.execute(sql_content)
         return {"message": "SQL executed", "file": filepath}
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
