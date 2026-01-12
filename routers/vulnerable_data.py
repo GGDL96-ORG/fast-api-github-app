@@ -7,6 +7,7 @@ from pydantic import BaseModel
 import hashlib
 import base64
 import pickle
+import io
 import os
 
 router = APIRouter(prefix="/vulnerable/data", tags=["vulnerable-data"])
@@ -93,16 +94,47 @@ async def secure_encrypt(data: str):
     encrypted = weak_encrypt(data, ENCRYPTION_KEY)
     return {"encrypted": encrypted, "key_hint": "Check the source code"}
 
-# VULNERABILITY: Insecure deserialization
+# Fixed: Restricted unpickler to prevent arbitrary code execution
+class RestrictedUnpickler(pickle.Unpickler):
+    """
+    Restricted unpickler that only allows safe types to be deserialized.
+    Prevents arbitrary code execution by blocking dangerous classes.
+    """
+    # Whitelist of safe types that can be unpickled
+    SAFE_MODULES = {
+        'builtins',
+        '__builtin__',
+    }
+
+    SAFE_CLASSES = {
+        'dict', 'list', 'tuple', 'set', 'frozenset',
+        'int', 'float', 'str', 'bytes', 'bytearray',
+        'bool', 'NoneType', 'complex',
+    }
+
+    def find_class(self, module, name):
+        """
+        Override find_class to only allow safe types.
+        This prevents deserialization of arbitrary classes that could execute code.
+        """
+        # Only allow safe built-in types
+        if module in self.SAFE_MODULES and name in self.SAFE_CLASSES:
+            return super().find_class(module, name)
+
+        # Block everything else
+        raise pickle.UnpicklingError(
+            f"Deserialization of {module}.{name} is not allowed for security reasons"
+        )
+
 @router.post("/deserialize")
 async def deserialize_object(data: str):
     """
-    VULNERABILITY: Insecure deserialization using pickle
-    Can lead to arbitrary code execution
+    Deserializes pickle data using a restricted unpickler.
+    Only allows safe built-in types to prevent arbitrary code execution.
     """
     try:
         decoded = base64.b64decode(data)
-        obj = pickle.loads(decoded)
+        obj = RestrictedUnpickler(io.BytesIO(decoded)).load()
         return {"result": str(obj)}
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
