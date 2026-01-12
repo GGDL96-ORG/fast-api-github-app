@@ -76,7 +76,7 @@ async def upload_script(file: UploadFile = File(...)):
         buffer.write(content)
 
     # Make file executable
-    os.chmod(file_path, 0o777)
+    os.chmod(file_path, 0o700)
 
     return {
         "message": "Script uploaded and made executable",
@@ -144,9 +144,9 @@ async def create_config(filename: str, config_data: dict):
         json.dump(config_data, f)
 
     # Setting insecure permissions (world readable and writable)
-    os.chmod(filename, 0o666)
+    os.chmod(filename, 0o600)
 
-    return {"message": "Config created", "permissions": "0666"}
+    return {"message": "Config created", "permissions": "0600"}
 
 # VULNERABILITY: Symlink following
 @router.get("/read-secure")
