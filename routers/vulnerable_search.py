@@ -7,7 +7,7 @@ from typing import Optional
 import sqlite3
 import subprocess
 import os
-import xml.etree.ElementTree as ET
+import defusedxml.ElementTree as ET
 
 router = APIRouter(prefix="/vulnerable/search", tags=["vulnerable-search"])
 
@@ -133,7 +133,7 @@ async def parse_xml(xml_data: str):
     Example: <!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>
     """
     try:
-        # Parser with XXE vulnerability (external entities enabled)
+        # Secure parser using defusedxml (prevents XXE attacks)
         root = ET.fromstring(xml_data)
         result = []
         for child in root:
