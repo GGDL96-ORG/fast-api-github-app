@@ -184,19 +184,57 @@ async def safe_write(filename: str, content: str):
 
     return {"message": "File written"}
 
-# VULNERABILITY: Insecure deserialization via file
 @router.post("/load-object")
 async def load_pickle_file(filename: str):
     """
-    VULNERABILITY: Insecure deserialization from user-controlled file
-    Can lead to arbitrary code execution
+    Loads a serialized object from a pickle file with restricted unpickling.
+    Uses a restricted unpickler that only allows safe built-in types to prevent
+    arbitrary code execution from malicious pickle data.
     """
     import pickle
+    import io
+
+    class RestrictedUnpickler(pickle.Unpickler):
+        """
+        Custom unpickler that restricts deserialization to safe built-in types only.
+        Prevents arbitrary code execution by blocking custom class instantiation.
+        """
+        # Whitelist of safe built-in types that cannot execute arbitrary code
+        SAFE_MODULES = {
+            'builtins': {
+                'dict', 'list', 'tuple', 'set', 'frozenset',
+                'str', 'bytes', 'bytearray',
+                'int', 'float', 'complex', 'bool',
+                'NoneType', 'type(None)'
+            }
+        }
+
+        def find_class(self, module, name):
+            """
+            Override find_class to only allow whitelisted safe types.
+            Raises UnpicklingError for any non-whitelisted classes.
+            """
+            # Allow only whitelisted built-in types
+            if module == 'builtins' and name in self.SAFE_MODULES['builtins']:
+                return super().find_class(module, name)
+
+            # Block all other classes to prevent code execution
+            raise pickle.UnpicklingError(
+                f"Attempted to load disallowed class: {module}.{name}. "
+                f"Only safe built-in types are permitted."
+            )
 
     try:
         with open(filename, 'rb') as f:
-            obj = pickle.load(f)
+            # Use restricted unpickler instead of pickle.load()
+            unpickler = RestrictedUnpickler(f)
+            obj = unpickler.load()
         return {"object": str(obj)}
+    except pickle.UnpicklingError as e:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsafe pickle data rejected: {str(e)}"
+        )
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
