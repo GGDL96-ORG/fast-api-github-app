@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, UploadFile, File
 from fastapi.responses import FileResponse
 import os
 import shutil
+import tempfile
 from typing import Optional
 
 router = APIRouter(prefix="/vulnerable/files", tags=["vulnerable-files"])
@@ -47,7 +48,7 @@ async def upload_file(file: UploadFile = File(...)):
     - No malware scanning
     - Files stored in web-accessible directory
     """
-    upload_dir = "/tmp/uploads"
+    upload_dir = os.path.join(tempfile.gettempdir(), "uploads")
     os.makedirs(upload_dir, exist_ok=True)
 
     file_path = os.path.join(upload_dir, file.filename)
@@ -69,7 +70,7 @@ async def upload_script(file: UploadFile = File(...)):
     VULNERABILITY: Allows uploading executable files
     Attacker can upload .php, .py, .sh files and execute them
     """
-    file_path = f"/tmp/{file.filename}"
+    file_path = os.path.join(tempfile.gettempdir(), file.filename)
 
     with open(file_path, "wb") as buffer:
         content = await file.read()
@@ -85,12 +86,15 @@ async def upload_script(file: UploadFile = File(...)):
 
 # VULNERABILITY: Zip Slip
 @router.post("/extract-zip")
-async def extract_zip(filename: str, destination: str = "/tmp"):
+async def extract_zip(filename: str, destination: str = None):
     """
     VULNERABILITY: Zip Slip - No validation of extracted file paths
     Malicious zip can contain files with paths like ../../etc/cron.d/malicious
     """
     import zipfile
+
+    if destination is None:
+        destination = tempfile.gettempdir()
 
     try:
         with zipfile.ZipFile(filename, 'r') as zip_ref:
@@ -101,20 +105,24 @@ async def extract_zip(filename: str, destination: str = "/tmp"):
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-# VULNERABILITY: Insecure temporary file creation
+# FIXED: Secure temporary file creation using tempfile.mkstemp()
 @router.post("/create-temp")
 async def create_temp_file(content: str):
     """
-    VULNERABILITY: Predictable temporary file names
-    Race condition vulnerability (TOCTOU)
+    FIXED: Uses tempfile.mkstemp() for secure temporary file creation
+    - Generates cryptographically random file names (prevents predictability)
+    - Creates files with 0600 permissions (owner read/write only)
+    - Atomic creation prevents race conditions (TOCTOU)
     """
-    import tempfile
+    # Use mkstemp() for secure random name, proper permissions (0600), and atomic creation
+    fd, temp_file = tempfile.mkstemp(suffix=".txt", text=True)
 
-    # Predictable file name
-    temp_file = f"/tmp/tempfile_{os.getpid()}.txt"
-
-    with open(temp_file, 'w') as f:
-        f.write(content)
+    try:
+        # Write content using the file descriptor
+        os.write(fd, content.encode('utf-8'))
+    finally:
+        # Always close the file descriptor
+        os.close(fd)
 
     return {"path": temp_file, "content": content}
 
@@ -155,7 +163,7 @@ async def read_secure_file(filename: str):
     VULNERABILITY: Follows symbolic links
     Attacker can create symlink to sensitive files
     """
-    base_dir = "/tmp/safe_files"
+    base_dir = os.path.join(tempfile.gettempdir(), "safe_files")
     file_path = os.path.join(base_dir, filename)
 
     # Vulnerable - follows symlinks
@@ -165,22 +173,24 @@ async def read_secure_file(filename: str):
 
     raise HTTPException(status_code=404, detail="File not found")
 
-# VULNERABILITY: Race condition (TOCTOU)
+# FIXED: Atomic file creation prevents TOCTOU race condition
 @router.post("/safe-write")
 async def safe_write(filename: str, content: str):
     """
-    VULNERABILITY: Time-of-check to time-of-use (TOCTOU) race condition
-    File could be swapped between check and write
+    FIXED: Atomic file creation using os.open() with O_CREAT|O_EXCL flags
+    - O_EXCL ensures file is created only if it doesn't exist
+    - Atomic operation prevents race conditions (no TOCTOU window)
+    - Fails immediately if file already exists
     """
-    # Check if file exists
-    if os.path.exists(filename):
+    try:
+        # Atomic file creation: fails if file exists, no race condition window
+        fd = os.open(filename, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        try:
+            os.write(fd, content.encode('utf-8'))
+        finally:
+            os.close(fd)
+    except FileExistsError:
         raise HTTPException(status_code=400, detail="File already exists")
-
-    # Race condition window here - file could be created/replaced
-
-    # Write file
-    with open(filename, 'w') as f:
-        f.write(content)
 
     return {"message": "File written"}
 
