@@ -131,22 +131,22 @@ async def delete_file(filepath: str):
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-# VULNERABILITY: Insecure file permissions
+# FIXED: Secure file permissions
 @router.post("/create-config")
 async def create_config(filename: str, config_data: dict):
     """
-    VULNERABILITY: Creates files with world-readable permissions
-    Sensitive configuration files should have restricted permissions
+    FIXED: Creates files with secure permissions (owner read/write only)
+    Configuration files now have restricted permissions (0600)
     """
     import json
 
     with open(filename, 'w') as f:
         json.dump(config_data, f)
 
-    # Setting insecure permissions (world readable and writable)
-    os.chmod(filename, 0o666)
+    # Setting secure permissions (owner read/write only)
+    os.chmod(filename, 0o600)
 
-    return {"message": "Config created", "permissions": "0666"}
+    return {"message": "Config created", "permissions": "0600"}
 
 # VULNERABILITY: Symlink following
 @router.get("/read-secure")
