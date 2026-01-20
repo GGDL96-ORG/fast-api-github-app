@@ -66,17 +66,22 @@ async def admin_login(username: str, password: str):
         return {"message": "Login successful", "user": username}
     raise HTTPException(status_code=401, detail="Invalid credentials")
 
-# VULNERABILITY: Command Injection
+# Fixed: Command Injection prevention
 @router.get("/ping")
 async def ping_host(host: str):
     """
-    VULNERABILITY: Command Injection - User input passed directly to shell
-    Attacker can use: 8.8.8.8; cat /etc/passwd
+    Fixed: Command Injection - User input validated and passed as argument list
     """
-    # Directly using user input in shell command
+    import re
+    # Validate host is alphanumeric, dots, hyphens, or colons (for IPv6)
+    if not re.match(r'^[a-zA-Z0-9.\-:]+$', host):
+        raise HTTPException(status_code=400, detail="Invalid host format")
+
+    # Use argument list instead of shell string
+    command_list = ["ping", "-c", "4", host]
     command = f"ping -c 4 {host}"
     try:
-        result = subprocess.run(command, shell=True, capture_output=True, text=True, timeout=5)
+        result = subprocess.run(command_list, shell=False, capture_output=True, text=True, timeout=5)
         return {
             "command": command,
             "output": result.stdout,
@@ -85,15 +90,25 @@ async def ping_host(host: str):
     except Exception as e:
         return {"error": str(e)}
 
-# VULNERABILITY: OS Command Injection via file operations
+# Fixed: OS Command Injection prevention
 @router.get("/backup")
 async def backup_file(filename: str):
     """
-    VULNERABILITY: Command Injection through file operations
-    Attacker can inject: file.txt && rm -rf /
+    Fixed: Command Injection - User input validated and passed as argument list
     """
+    import re
+    # Validate filename contains only safe characters
+    if not re.match(r'^[a-zA-Z0-9._\-/]+$', filename):
+        raise HTTPException(status_code=400, detail="Invalid filename format")
+
+    # Prevent path traversal
+    if '..' in filename:
+        raise HTTPException(status_code=400, detail="Path traversal not allowed")
+
+    # Use argument list instead of shell string
+    command_list = ["tar", "-czf", "backup.tar.gz", filename]
     command = f"tar -czf backup.tar.gz {filename}"
-    result = subprocess.run(command, shell=True, capture_output=True, text=True)
+    result = subprocess.run(command_list, shell=False, capture_output=True, text=True)
     return {"command": command, "status": result.returncode}
 
 # VULNERABILITY: LDAP Injection
