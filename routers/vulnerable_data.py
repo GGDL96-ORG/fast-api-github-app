@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel
 import hashlib
 import base64
-import pickle
+import json
 import os
 
 router = APIRouter(prefix="/vulnerable/data", tags=["vulnerable-data"])
@@ -93,19 +93,44 @@ async def secure_encrypt(data: str):
     encrypted = weak_encrypt(data, ENCRYPTION_KEY)
     return {"encrypted": encrypted, "key_hint": "Check the source code"}
 
-# VULNERABILITY: Insecure deserialization
 @router.post("/deserialize")
 async def deserialize_object(data: str):
     """
-    VULNERABILITY: Insecure deserialization using pickle
-    Can lead to arbitrary code execution
+    Deserialize JSON data safely.
+
+    SECURITY FIX: This endpoint previously used pickle.loads() which is inherently
+    unsafe for untrusted data and can lead to arbitrary code execution. There is
+    no secure way to use pickle on untrusted input.
+
+    BREAKING CHANGE: The serialization format has changed from pickle to JSON.
+    - Before: Expected base64-encoded pickle data (Python objects, classes, etc.)
+    - After: Expects base64-encoded JSON data (basic types only: dict, list, str, int, float, bool, None)
+
+    This breaking change is necessary because pickle deserialization on untrusted
+    data cannot be made secure. Clients must update to send JSON-serialized data
+    instead of pickle-serialized data.
+
+    Args:
+        data: Base64-encoded JSON string
+
+    Returns:
+        dict: {"result": str} - String representation of the deserialized object
+
+    Raises:
+        HTTPException(400): If data is not valid base64 or valid JSON
     """
     try:
         decoded = base64.b64decode(data)
-        obj = pickle.loads(decoded)
+        obj = json.loads(decoded)
         return {"result": str(obj)}
+    except json.JSONDecodeError as e:
+        # Provide helpful error message for clients still sending pickle data
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid JSON data. This endpoint now requires JSON-serialized data (not pickle) for security reasons. JSON error: {str(e)}"
+        )
     except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=f"Deserialization error: {str(e)}")
 
 # VULNERABILITY: Exposing sensitive data in error messages
 @router.get("/config")
