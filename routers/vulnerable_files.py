@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, UploadFile, File
 from fastapi.responses import FileResponse
 import os
 import shutil
+import tempfile
 from typing import Optional
 
 router = APIRouter(prefix="/vulnerable/files", tags=["vulnerable-files"])
@@ -47,7 +48,7 @@ async def upload_file(file: UploadFile = File(...)):
     - No malware scanning
     - Files stored in web-accessible directory
     """
-    upload_dir = "/tmp/uploads"
+    upload_dir = os.path.join(tempfile.gettempdir(), "uploads")
     os.makedirs(upload_dir, exist_ok=True)
 
     file_path = os.path.join(upload_dir, file.filename)
@@ -69,7 +70,7 @@ async def upload_script(file: UploadFile = File(...)):
     VULNERABILITY: Allows uploading executable files
     Attacker can upload .php, .py, .sh files and execute them
     """
-    file_path = f"/tmp/{file.filename}"
+    file_path = os.path.join(tempfile.gettempdir(), file.filename)
 
     with open(file_path, "wb") as buffer:
         content = await file.read()
@@ -85,12 +86,15 @@ async def upload_script(file: UploadFile = File(...)):
 
 # VULNERABILITY: Zip Slip
 @router.post("/extract-zip")
-async def extract_zip(filename: str, destination: str = "/tmp"):
+async def extract_zip(filename: str, destination: str = None):
     """
     VULNERABILITY: Zip Slip - No validation of extracted file paths
     Malicious zip can contain files with paths like ../../etc/cron.d/malicious
     """
     import zipfile
+
+    if destination is None:
+        destination = tempfile.gettempdir()
 
     try:
         with zipfile.ZipFile(filename, 'r') as zip_ref:
@@ -101,22 +105,21 @@ async def extract_zip(filename: str, destination: str = "/tmp"):
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-# VULNERABILITY: Insecure temporary file creation
 @router.post("/create-temp")
 async def create_temp_file(content: str):
     """
-    VULNERABILITY: Predictable temporary file names
-    Race condition vulnerability (TOCTOU)
+    Creates a secure temporary file with unpredictable name and restrictive permissions.
+    Uses tempfile.mkstemp() to prevent race conditions and ensure secure file creation.
     """
-    import tempfile
-
-    # Predictable file name
-    temp_file = f"/tmp/tempfile_{os.getpid()}.txt"
-
-    with open(temp_file, 'w') as f:
-        f.write(content)
-
-    return {"path": temp_file, "content": content}
+    # Secure temporary file creation with random suffix and restrictive permissions (0o600)
+    fd, temp_file = tempfile.mkstemp(suffix='.txt', text=True)
+    try:
+        with os.fdopen(fd, 'w') as f:
+            f.write(content)
+        return {"path": temp_file, "content": content}
+    except:
+        os.unlink(temp_file)
+        raise
 
 # VULNERABILITY: File deletion without validation
 @router.delete("/delete")
@@ -155,7 +158,7 @@ async def read_secure_file(filename: str):
     VULNERABILITY: Follows symbolic links
     Attacker can create symlink to sensitive files
     """
-    base_dir = "/tmp/safe_files"
+    base_dir = os.path.join(tempfile.gettempdir(), "safe_files")
     file_path = os.path.join(base_dir, filename)
 
     # Vulnerable - follows symlinks
