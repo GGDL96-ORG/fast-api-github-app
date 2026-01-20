@@ -8,8 +8,108 @@ import sqlite3
 import subprocess
 import os
 import xml.etree.ElementTree as ET
+import ast
+import operator
+import math
+import re
 
 router = APIRouter(prefix="/vulnerable/search", tags=["vulnerable-search"])
+
+# Safe expression evaluator to prevent code injection
+class SafeExpressionEvaluator(ast.NodeVisitor):
+    """
+    Safely evaluates mathematical expressions using AST parsing.
+    Only allows safe operations: arithmetic, comparisons, and whitelisted functions.
+    """
+    # Whitelist of safe operators
+    SAFE_OPERATORS = {
+        ast.Add: operator.add,
+        ast.Sub: operator.sub,
+        ast.Mult: operator.mul,
+        ast.Div: operator.truediv,
+        ast.FloorDiv: operator.floordiv,
+        ast.Mod: operator.mod,
+        ast.Pow: operator.pow,
+        ast.USub: operator.neg,
+        ast.UAdd: operator.pos,
+    }
+
+    # Whitelist of safe functions
+    SAFE_FUNCTIONS = {
+        'abs': abs,
+        'min': min,
+        'max': max,
+        'sum': sum,
+        'round': round,
+        'len': len,
+        'int': int,
+        'float': float,
+        'str': str,
+        'bool': bool,
+        # Safe math functions
+        'sqrt': math.sqrt,
+        'pow': pow,
+        'ceil': math.ceil,
+        'floor': math.floor,
+    }
+
+    def eval(self, expression):
+        """Evaluate an expression string safely."""
+        try:
+            node = ast.parse(expression, mode='eval')
+            return self.visit(node.body)
+        except Exception as e:
+            raise ValueError(f"Invalid expression: {e}")
+
+    def visit_Constant(self, node):
+        """Handle constant values (numbers, strings, etc.)."""
+        return node.value
+
+    def visit_Num(self, node):
+        """Handle numeric literals (for Python < 3.8 compatibility)."""
+        return node.n
+
+    def visit_Str(self, node):
+        """Handle string literals (for Python < 3.8 compatibility)."""
+        return node.s
+
+    def visit_BinOp(self, node):
+        """Handle binary operations (e.g., addition, multiplication)."""
+        if type(node.op) not in self.SAFE_OPERATORS:
+            raise ValueError(f"Unsafe operator: {type(node.op).__name__}")
+        left = self.visit(node.left)
+        right = self.visit(node.right)
+        return self.SAFE_OPERATORS[type(node.op)](left, right)
+
+    def visit_UnaryOp(self, node):
+        """Handle unary operations (e.g., negation)."""
+        if type(node.op) not in self.SAFE_OPERATORS:
+            raise ValueError(f"Unsafe unary operator: {type(node.op).__name__}")
+        operand = self.visit(node.operand)
+        return self.SAFE_OPERATORS[type(node.op)](operand)
+
+    def visit_Call(self, node):
+        """Handle function calls (only whitelisted functions)."""
+        if not isinstance(node.func, ast.Name):
+            raise ValueError("Only simple function calls are allowed")
+        func_name = node.func.id
+        if func_name not in self.SAFE_FUNCTIONS:
+            raise ValueError(f"Unsafe function: {func_name}")
+        func = self.SAFE_FUNCTIONS[func_name]
+        args = [self.visit(arg) for arg in node.args]
+        return func(*args)
+
+    def visit_List(self, node):
+        """Handle list literals."""
+        return [self.visit(item) for item in node.elts]
+
+    def visit_Tuple(self, node):
+        """Handle tuple literals."""
+        return tuple(self.visit(item) for item in node.elts)
+
+    def generic_visit(self, node):
+        """Reject any unsupported node types."""
+        raise ValueError(f"Unsafe operation: {type(node).__name__}")
 
 # Initialize SQLite database
 def init_db():
@@ -142,30 +242,42 @@ async def parse_xml(xml_data: str):
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-# VULNERABILITY: Template Injection
+# FIXED: Template Injection
 @router.get("/render")
 async def render_template(template: str):
     """
-    VULNERABILITY: Server-Side Template Injection (SSTI)
-    Attacker can use: {{7*7}} or {{config.items()}}
+    FIXED: Replaced eval() with safe expression evaluation to prevent code injection
+    Uses AST-based evaluator that only allows safe operations (arithmetic, whitelisted functions)
     """
     try:
-        # Using eval is extremely dangerous
-        result = eval(f"f'{template}'")
+        # Parse and evaluate expressions within the template safely
+        evaluator = SafeExpressionEvaluator()
+
+        # Find all {{expression}} patterns in the template
+        def safe_eval_match(match):
+            expr = match.group(1).strip()
+            try:
+                result = evaluator.eval(expr)
+                return str(result)
+            except Exception:
+                return match.group(0)  # Return original if evaluation fails
+
+        # Replace {{expression}} with evaluated results
+        result = re.sub(r'\{\{(.+?)\}\}', safe_eval_match, template)
         return {"rendered": result}
     except Exception as e:
         return {"error": str(e)}
 
-# VULNERABILITY: Code Injection
+# FIXED: Code Injection
 @router.post("/calculate")
 async def calculate(expression: str):
     """
-    VULNERABILITY: Code Injection via eval
-    Attacker can execute arbitrary Python code
-    Example: __import__('os').system('cat /etc/passwd')
+    FIXED: Replaced eval() with safe expression evaluation to prevent code injection
+    Uses AST-based evaluator that only allows safe operations (arithmetic, whitelisted functions)
     """
     try:
-        result = eval(expression)
+        evaluator = SafeExpressionEvaluator()
+        result = evaluator.eval(expression)
         return {"expression": expression, "result": result}
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
