@@ -53,9 +53,9 @@ This document lists all intentionally vulnerable code added for testing security
 1. **Plain Text Passwords** (Variable: `passwords_db`)
    - Passwords stored without any encryption
 
-2. **Weak Hashing Algorithm** (`POST /vulnerable/data/register`)
-   - Using MD5 for password hashing
-   - Vulnerable to rainbow table attacks
+2. **Weak Hashing Algorithm** (`POST /vulnerable/data/register`) - **FIXED**
+   - ~~Using MD5 for password hashing~~ Now using bcrypt
+   - ~~Vulnerable to rainbow table attacks~~ Now secure with automatic salting
 
 3. **Storing Credit Card Data Unencrypted** (`POST /vulnerable/data/payment/card`)
    - PCI-DSS violation

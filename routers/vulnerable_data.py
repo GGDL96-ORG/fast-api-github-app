@@ -4,10 +4,10 @@ This module contains intentionally vulnerable code for testing purposes.
 """
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel
-import hashlib
 import base64
 import pickle
 import os
+import bcrypt
 
 router = APIRouter(prefix="/vulnerable/data", tags=["vulnerable-data"])
 
@@ -27,15 +27,15 @@ passwords_db = {
     "user2": "qwerty"
 }
 
-# VULNERABILITY: Using weak hashing algorithm (MD5)
+# FIXED: Using secure hashing algorithm (bcrypt)
 @router.post("/register")
 async def register_user(credentials: UserCredentials):
     """
-    VULNERABILITY: Using MD5 for password hashing
-    MD5 is cryptographically broken and vulnerable to rainbow table attacks
+    FIXED: Using bcrypt for password hashing
+    bcrypt is cryptographically secure with automatic salting
     """
-    # Using MD5 (weak algorithm)
-    hashed_password = hashlib.md5(credentials.password.encode()).hexdigest()
+    # Using bcrypt (secure algorithm with automatic salting)
+    hashed_password = bcrypt.hashpw(credentials.password.encode(), bcrypt.gensalt()).decode('utf-8')
 
     passwords_db[credentials.username] = hashed_password
     return {"message": "User registered", "hash": hashed_password}
