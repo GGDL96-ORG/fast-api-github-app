@@ -184,19 +184,51 @@ async def safe_write(filename: str, content: str):
 
     return {"message": "File written"}
 
-# VULNERABILITY: Insecure deserialization via file
+# FIXED: Secure deserialization via file
 @router.post("/load-object")
 async def load_pickle_file(filename: str):
     """
-    VULNERABILITY: Insecure deserialization from user-controlled file
-    Can lead to arbitrary code execution
+    FIXED: Rejects unsafe pickle deserialization, only accepts JSON
+    Pickle deserialization can execute arbitrary code and is unsafe for untrusted data.
+    This endpoint now only accepts JSON files for secure deserialization.
     """
-    import pickle
+    import json
 
     try:
+        # First, check if the file appears to be a pickle file
         with open(filename, 'rb') as f:
-            obj = pickle.load(f)
+            header = f.read(2)
+            # Pickle files typically start with specific magic bytes
+            # Common pickle protocols use bytes like: 0x80 0x02, 0x80 0x03, 0x80 0x04, 0x80 0x05
+            # or older protocols: '(' or ']' or 'd' as first character
+            if header and (
+                (len(header) >= 2 and header[0] == 0x80) or  # Modern pickle (protocol >= 2)
+                (len(header) >= 1 and header[0:1] in (b'(', b']', b'd', b'l', b't', b'}', b'c', b'N', b'S', b'I'))  # Old pickle protocol 0 and 1
+            ):
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        "Pickle file format is no longer supported due to security risks. "
+                        "Pickle deserialization can execute arbitrary code. "
+                        "Please migrate your data to JSON format. "
+                        "Migration: Use 'json.dump(your_data, file)' instead of 'pickle.dump(your_data, file)'. "
+                        "For existing pickle files, load them in a secure environment with pickle.load() "
+                        "and re-save using json.dump()."
+                    )
+                )
+
+        # Attempt to load as JSON
+        with open(filename, 'r') as f:
+            obj = json.load(f)
         return {"object": str(obj)}
+    except json.JSONDecodeError as e:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid JSON file: {str(e)}. This endpoint only accepts JSON format for security reasons."
+        )
+    except HTTPException:
+        # Re-raise HTTPExceptions (like our pickle detection error)
+        raise
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
