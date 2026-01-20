@@ -36,30 +36,28 @@ def init_db():
 
 db_conn = init_db()
 
-# VULNERABILITY: SQL Injection via string concatenation
+# FIXED: SQL Injection via parameterized query
 @router.get("/products")
 async def search_products(name: str):
     """
-    VULNERABILITY: SQL Injection - User input directly concatenated into SQL query
-    Attacker can use: ' OR '1'='1 to bypass filters
+    FIXED: SQL Injection - Uses parameterized query to prevent injection attacks
     """
     cursor = db_conn.cursor()
-    # Vulnerable query - string concatenation
-    query = f"SELECT * FROM products WHERE name LIKE '%{name}%'"
-    cursor.execute(query)
+    # Fixed query - parameterized query prevents SQL injection
+    query = "SELECT * FROM products WHERE name LIKE ?"
+    cursor.execute(query, (f'%{name}%',))
     results = cursor.fetchall()
     return {"query": query, "results": results}
 
-# VULNERABILITY: SQL Injection with authentication bypass
+# FIXED: SQL Injection with parameterized query
 @router.get("/admin/login")
 async def admin_login(username: str, password: str):
     """
-    VULNERABILITY: SQL Injection in authentication
-    Attacker can use: admin' -- to bypass password check
+    FIXED: SQL Injection in authentication - Uses parameterized query to prevent injection attacks
     """
     cursor = db_conn.cursor()
-    query = f"SELECT * FROM products WHERE name='{username}' AND price='{password}'"
-    cursor.execute(query)
+    query = "SELECT * FROM products WHERE name=? AND price=?"
+    cursor.execute(query, (username, password))
     result = cursor.fetchone()
 
     if result:
@@ -170,15 +168,29 @@ async def calculate(expression: str):
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-# VULNERABILITY: Path Traversal in SQL
+# FIXED: Path Traversal + SQL Injection via whitelist
 @router.get("/load-sql")
 async def load_sql_file(filepath: str):
     """
-    VULNERABILITY: Path Traversal + SQL Injection
-    Attacker can read arbitrary files and execute SQL
+    FIXED: Path Traversal + SQL Injection - Uses whitelist to ensure only trusted SQL files are executed
     """
+    # Whitelist of allowed SQL file paths to prevent path traversal and untrusted SQL execution
+    allowed_sql_files = {
+        'queries/select_products.sql',
+        'queries/update_inventory.sql',
+        'queries/insert_product.sql',
+        'queries/delete_old_records.sql',
+        'scripts/maintenance.sql',
+        'scripts/reports.sql'
+    }
+
+    # Normalize path and check against whitelist
+    normalized_path = os.path.normpath(filepath)
+    if normalized_path not in allowed_sql_files:
+        raise HTTPException(status_code=403, detail="Access to this SQL file is not allowed")
+
     try:
-        with open(filepath, 'r') as f:
+        with open(normalized_path, 'r') as f:
             sql_content = f.read()
 
         cursor = db_conn.cursor()
