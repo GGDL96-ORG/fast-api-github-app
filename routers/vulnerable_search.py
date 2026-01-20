@@ -8,8 +8,61 @@ import sqlite3
 import subprocess
 import os
 import xml.etree.ElementTree as ET
+import ast
+import re
 
 router = APIRouter(prefix="/vulnerable/search", tags=["vulnerable-search"])
+
+# Safe expression evaluator for mathematical operations
+def safe_eval_math(expression: str):
+    """
+    Safely evaluate mathematical expressions by validating the AST.
+    Only allows mathematical operations, preventing code injection.
+    """
+    # Define allowed node types for safe mathematical operations
+    allowed_nodes = (
+        ast.Expression, ast.Constant, ast.Num, ast.BinOp, ast.UnaryOp,
+        ast.Add, ast.Sub, ast.Mult, ast.Div, ast.FloorDiv, ast.Mod, ast.Pow,
+        ast.USub, ast.UAdd, ast.Compare, ast.Eq, ast.NotEq, ast.Lt, ast.LtE,
+        ast.Gt, ast.GtE
+    )
+
+    try:
+        # Parse the expression into an AST
+        tree = ast.parse(expression, mode='eval')
+
+        # Walk through all nodes and verify they're all allowed
+        for node in ast.walk(tree):
+            if not isinstance(node, allowed_nodes):
+                raise ValueError(f"Unsafe operation: {type(node).__name__}")
+
+        # Compile and evaluate with empty namespace (no built-in functions)
+        code = compile(tree, '<string>', 'eval')
+        return eval(code, {"__builtins__": {}}, {})
+    except (SyntaxError, ValueError, TypeError) as e:
+        raise ValueError(f"Invalid or unsafe expression: {e}")
+
+# Safe template renderer that supports basic formatting
+def safe_render_template(template: str):
+    """
+    Safely render templates with variable substitution.
+    Supports {expression} syntax but validates expressions are safe.
+    """
+    # Find all expressions in curly braces
+    pattern = r'\{([^}]+)\}'
+
+    def replace_expr(match):
+        expr = match.group(1)
+        try:
+            # Evaluate the expression safely
+            result = safe_eval_math(expr)
+            return str(result)
+        except Exception:
+            # If evaluation fails, return the original placeholder
+            return match.group(0)
+
+    # Replace all {expr} with evaluated results
+    return re.sub(pattern, replace_expr, template)
 
 # Initialize SQLite database
 def init_db():
@@ -150,8 +203,8 @@ async def render_template(template: str):
     Attacker can use: {{7*7}} or {{config.items()}}
     """
     try:
-        # Using eval is extremely dangerous
-        result = eval(f"f'{template}'")
+        # Using safe template renderer with validated expressions
+        result = safe_render_template(template)
         return {"rendered": result}
     except Exception as e:
         return {"error": str(e)}
@@ -165,7 +218,7 @@ async def calculate(expression: str):
     Example: __import__('os').system('cat /etc/passwd')
     """
     try:
-        result = eval(expression)
+        result = safe_eval_math(expression)
         return {"expression": expression, "result": result}
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
