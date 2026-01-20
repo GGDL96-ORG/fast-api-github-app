@@ -8,6 +8,8 @@ import sqlite3
 import subprocess
 import os
 import xml.etree.ElementTree as ET
+import ast
+import operator
 
 router = APIRouter(prefix="/vulnerable/search", tags=["vulnerable-search"])
 
@@ -35,6 +37,56 @@ def init_db():
     return conn
 
 db_conn = init_db()
+
+# Safe math expression evaluator
+def safe_eval_math(expression: str):
+    """
+    Safely evaluates mathematical expressions using ast.parse.
+    Only allows basic mathematical operations: +, -, *, /, //, %, **
+    and numeric literals. Prevents code injection.
+    """
+    allowed_operators = {
+        ast.Add: operator.add,
+        ast.Sub: operator.sub,
+        ast.Mult: operator.mul,
+        ast.Div: operator.truediv,
+        ast.FloorDiv: operator.floordiv,
+        ast.Mod: operator.mod,
+        ast.Pow: operator.pow,
+        ast.USub: operator.neg,
+        ast.UAdd: operator.pos,
+    }
+
+    def eval_node(node):
+        if isinstance(node, ast.Constant):  # Python 3.8+
+            if isinstance(node.value, (int, float)):
+                return node.value
+            raise ValueError(f"Unsupported constant type: {type(node.value)}")
+        elif isinstance(node, ast.Num):  # Python 3.7 compatibility
+            return node.n
+        elif isinstance(node, ast.BinOp):
+            left = eval_node(node.left)
+            right = eval_node(node.right)
+            op_type = type(node.op)
+            if op_type in allowed_operators:
+                return allowed_operators[op_type](left, right)
+            raise ValueError(f"Unsupported operator: {op_type.__name__}")
+        elif isinstance(node, ast.UnaryOp):
+            operand = eval_node(node.operand)
+            op_type = type(node.op)
+            if op_type in allowed_operators:
+                return allowed_operators[op_type](operand)
+            raise ValueError(f"Unsupported unary operator: {op_type.__name__}")
+        elif isinstance(node, ast.Expression):
+            return eval_node(node.body)
+        else:
+            raise ValueError(f"Unsupported expression type: {type(node).__name__}")
+
+    try:
+        tree = ast.parse(expression, mode='eval')
+        return eval_node(tree)
+    except SyntaxError as e:
+        raise ValueError(f"Invalid expression syntax: {str(e)}")
 
 # VULNERABILITY: SQL Injection via string concatenation
 @router.get("/products")
@@ -142,31 +194,32 @@ async def parse_xml(xml_data: str):
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-# VULNERABILITY: Template Injection
+# FIXED: Template Injection removed
 @router.get("/render")
 async def render_template(template: str):
     """
-    VULNERABILITY: Server-Side Template Injection (SSTI)
-    Attacker can use: {{7*7}} or {{config.items()}}
+    FIXED: Removed dangerous eval() call that enabled Server-Side Template Injection.
+    Now safely returns the template string without evaluation.
     """
     try:
-        # Using eval is extremely dangerous
-        result = eval(f"f'{template}'")
-        return {"rendered": result}
+        # Return template string directly without evaluation
+        return {"rendered": template}
     except Exception as e:
         return {"error": str(e)}
 
-# VULNERABILITY: Code Injection
+# FIXED: Code Injection via eval replaced with safe math evaluator
 @router.post("/calculate")
 async def calculate(expression: str):
     """
-    VULNERABILITY: Code Injection via eval
-    Attacker can execute arbitrary Python code
-    Example: __import__('os').system('cat /etc/passwd')
+    FIXED: Replaced dangerous eval() with safe mathematical expression evaluator.
+    Now only allows basic math operations (+, -, *, /, //, %, **) and numeric literals.
+    Prevents arbitrary code execution.
     """
     try:
-        result = eval(expression)
+        result = safe_eval_math(expression)
         return {"expression": expression, "result": result}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
