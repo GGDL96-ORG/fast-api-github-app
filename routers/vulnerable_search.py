@@ -44,9 +44,9 @@ async def search_products(name: str):
     Attacker can use: ' OR '1'='1 to bypass filters
     """
     cursor = db_conn.cursor()
-    # Vulnerable query - string concatenation
-    query = f"SELECT * FROM products WHERE name LIKE '%{name}%'"
-    cursor.execute(query)
+    # Fixed: Using parameterized query to prevent SQL injection
+    query = "SELECT * FROM products WHERE name LIKE ?"
+    cursor.execute(query, (f'%{name}%',))
     results = cursor.fetchall()
     return {"query": query, "results": results}
 
@@ -58,8 +58,9 @@ async def admin_login(username: str, password: str):
     Attacker can use: admin' -- to bypass password check
     """
     cursor = db_conn.cursor()
-    query = f"SELECT * FROM products WHERE name='{username}' AND price='{password}'"
-    cursor.execute(query)
+    # Fixed: Using parameterized query to prevent SQL injection
+    query = "SELECT * FROM products WHERE name=? AND price=?"
+    cursor.execute(query, (username, password))
     result = cursor.fetchone()
 
     if result:
@@ -177,12 +178,45 @@ async def load_sql_file(filepath: str):
     VULNERABILITY: Path Traversal + SQL Injection
     Attacker can read arbitrary files and execute SQL
     """
+    from pathlib import Path
+
     try:
-        with open(filepath, 'r') as f:
+        # Fixed: Validate filepath to prevent path traversal
+        # Only allow files in sql_files directory with .sql extension
+        safe_dir = Path("./sql_files").resolve()
+        requested_path = Path(filepath).resolve()
+
+        # Check if path is within safe directory
+        try:
+            requested_path.relative_to(safe_dir)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid file path")
+
+        # Check file extension
+        if requested_path.suffix != '.sql':
+            raise HTTPException(status_code=400, detail="Only .sql files are allowed")
+
+        with open(requested_path, 'r') as f:
             sql_content = f.read()
 
+        # Fixed: Validate SQL content to prevent SQL injection
+        # Only allow SELECT statements (read-only operations)
+        sql_stripped = sql_content.strip().upper()
+        if not sql_stripped.startswith('SELECT'):
+            raise HTTPException(status_code=400, detail="Only SELECT statements are allowed")
+
+        # Block dangerous keywords that could modify data or schema
+        dangerous_keywords = ['DROP', 'DELETE', 'INSERT', 'UPDATE', 'ALTER', 'CREATE',
+                              'EXEC', 'EXECUTE', 'GRANT', 'REVOKE', 'TRUNCATE', 'REPLACE']
+        for keyword in dangerous_keywords:
+            if keyword in sql_stripped:
+                raise HTTPException(status_code=400, detail=f"SQL statement contains forbidden keyword: {keyword}")
+
         cursor = db_conn.cursor()
+        # Fixed: Using execute() to maintain transaction control
         cursor.execute(sql_content)
         return {"message": "SQL executed", "file": filepath}
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
