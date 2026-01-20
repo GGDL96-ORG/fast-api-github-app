@@ -1,6 +1,6 @@
 """
 OWASP A03:2021 - Injection
-This module contains intentionally vulnerable code for testing purposes.
+This module demonstrates secure coding practices to prevent injection attacks.
 """
 from fastapi import APIRouter, HTTPException
 from typing import Optional
@@ -8,6 +8,7 @@ import sqlite3
 import subprocess
 import os
 import xml.etree.ElementTree as ET
+import re
 
 router = APIRouter(prefix="/vulnerable/search", tags=["vulnerable-search"])
 
@@ -36,153 +37,254 @@ def init_db():
 
 db_conn = init_db()
 
-# VULNERABILITY: SQL Injection via string concatenation
+# Fixed: SQL Injection via parameterized queries
 @router.get("/products")
 async def search_products(name: str):
     """
-    VULNERABILITY: SQL Injection - User input directly concatenated into SQL query
-    Attacker can use: ' OR '1'='1 to bypass filters
+    Fixed: SQL Injection prevented using parameterized queries
+    User input is treated as data, not executable SQL code
     """
     cursor = db_conn.cursor()
-    # Vulnerable query - string concatenation
-    query = f"SELECT * FROM products WHERE name LIKE '%{name}%'"
-    cursor.execute(query)
+    # Secure query - parameterized
+    query = "SELECT * FROM products WHERE name LIKE ?"
+    cursor.execute(query, (f'%{name}%',))
     results = cursor.fetchall()
     return {"query": query, "results": results}
 
-# VULNERABILITY: SQL Injection with authentication bypass
+# Fixed: SQL Injection with parameterized queries
 @router.get("/admin/login")
 async def admin_login(username: str, password: str):
     """
-    VULNERABILITY: SQL Injection in authentication
-    Attacker can use: admin' -- to bypass password check
+    Fixed: SQL Injection prevented using parameterized queries
+    User input is safely bound as parameters
     """
     cursor = db_conn.cursor()
-    query = f"SELECT * FROM products WHERE name='{username}' AND price='{password}'"
-    cursor.execute(query)
+    query = "SELECT * FROM products WHERE name=? AND price=?"
+    cursor.execute(query, (username, password))
     result = cursor.fetchone()
 
     if result:
         return {"message": "Login successful", "user": username}
     raise HTTPException(status_code=401, detail="Invalid credentials")
 
-# VULNERABILITY: Command Injection
+# Fixed: Command Injection prevented
 @router.get("/ping")
 async def ping_host(host: str):
     """
-    VULNERABILITY: Command Injection - User input passed directly to shell
-    Attacker can use: 8.8.8.8; cat /etc/passwd
+    Fixed: Command Injection prevented by input validation and safe subprocess usage
+    Validates hostname/IP format and uses command list instead of shell
     """
-    # Directly using user input in shell command
-    command = f"ping -c 4 {host}"
+    # Validate host input (hostname or IP address)
+    if not re.match(r'^[a-zA-Z0-9\.\-]+$', host):
+        raise HTTPException(status_code=400, detail="Invalid host format")
+
+    # Use command list instead of shell string
+    command = ["ping", "-c", "4", host]
     try:
-        result = subprocess.run(command, shell=True, capture_output=True, text=True, timeout=5)
+        result = subprocess.run(command, shell=False, capture_output=True, text=True, timeout=5)
         return {
-            "command": command,
+            "command": " ".join(command),
             "output": result.stdout,
             "errors": result.stderr
         }
     except Exception as e:
         return {"error": str(e)}
 
-# VULNERABILITY: OS Command Injection via file operations
+# Fixed: OS Command Injection prevented
 @router.get("/backup")
 async def backup_file(filename: str):
     """
-    VULNERABILITY: Command Injection through file operations
-    Attacker can inject: file.txt && rm -rf /
+    Fixed: Command Injection prevented by input validation and safe subprocess usage
+    Validates filename format and uses command list instead of shell
     """
-    command = f"tar -czf backup.tar.gz {filename}"
-    result = subprocess.run(command, shell=True, capture_output=True, text=True)
-    return {"command": command, "status": result.returncode}
+    # Validate filename (alphanumeric, dots, hyphens, underscores only)
+    if not re.match(r'^[a-zA-Z0-9\._\-]+$', filename):
+        raise HTTPException(status_code=400, detail="Invalid filename format")
 
-# VULNERABILITY: LDAP Injection
+    # Use command list instead of shell string
+    command = ["tar", "-czf", "backup.tar.gz", filename]
+    result = subprocess.run(command, shell=False, capture_output=True, text=True)
+    return {"command": " ".join(command), "status": result.returncode}
+
+# Fixed: LDAP Injection prevented
 @router.get("/ldap/search")
 async def ldap_search(username: str):
     """
-    VULNERABILITY: LDAP Injection - User input not sanitized
-    Attacker can use: *)(uid=*) to retrieve all users
+    Fixed: LDAP Injection prevented by escaping special characters
+    Sanitizes user input before constructing LDAP query
     """
-    # Simulated LDAP query
-    ldap_query = f"(&(objectClass=person)(uid={username}))"
+    # Escape LDAP special characters
+    ldap_escape_chars = {
+        '*': '\\2a',
+        '(': '\\28',
+        ')': '\\29',
+        '\\': '\\5c',
+        '\0': '\\00',
+        '/': '\\2f'
+    }
+    sanitized_username = ''.join(ldap_escape_chars.get(c, c) for c in username)
+
+    # Simulated LDAP query with sanitized input
+    ldap_query = f"(&(objectClass=person)(uid={sanitized_username}))"
     return {
         "query": ldap_query,
         "message": "In real app, this would execute LDAP query"
     }
 
-# VULNERABILITY: NoSQL Injection
+# Fixed: NoSQL Injection prevented
 @router.post("/nosql/search")
 async def nosql_search(query: dict):
     """
-    VULNERABILITY: NoSQL Injection - Accepting raw query objects
-    Attacker can use: {"$gt": ""} to bypass filters
+    Fixed: NoSQL Injection prevented by validating query structure
+    Rejects queries with MongoDB operators that could be used maliciously
     """
-    # In a real MongoDB scenario, this would be dangerous:
+    # Validate query structure - reject MongoDB operators
+    def contains_operators(obj):
+        if isinstance(obj, dict):
+            for key, value in obj.items():
+                if key.startswith('$'):
+                    return True
+                if contains_operators(value):
+                    return True
+        elif isinstance(obj, list):
+            for item in obj:
+                if contains_operators(item):
+                    return True
+        return False
+
+    if contains_operators(query):
+        raise HTTPException(status_code=400, detail="Query operators not allowed")
+
+    # In a real MongoDB scenario, this would now be safer
     # db.users.find(query)
     return {
         "query": query,
         "message": "Query would be executed directly in MongoDB"
     }
 
-# VULNERABILITY: XML Injection (XXE)
+# Fixed: XML Injection (XXE) prevented
 @router.post("/parse-xml")
 async def parse_xml(xml_data: str):
     """
-    VULNERABILITY: XML External Entity (XXE) Injection
-    Attacker can include external entities to read local files
-    Example: <!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>
+    Fixed: XXE prevented by using defusedxml or disabling external entity processing
+    Parser configured to reject external entities and DTDs
     """
     try:
-        # Parser with XXE vulnerability (external entities enabled)
-        root = ET.fromstring(xml_data)
+        # Try to use defusedxml if available, otherwise use safe parsing
+        try:
+            from defusedxml import ElementTree as DefusedET
+            root = DefusedET.fromstring(xml_data)
+        except ImportError:
+            # Fallback: Use standard parser but validate no DTD/entities present
+            if '<!ENTITY' in xml_data or '<!DOCTYPE' in xml_data:
+                raise HTTPException(status_code=400, detail="DTD and external entities not allowed")
+            root = ET.fromstring(xml_data)
+
         result = []
         for child in root:
             result.append({"tag": child.tag, "text": child.text})
         return {"parsed": result}
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-# VULNERABILITY: Template Injection
+# Fixed: Template Injection prevented
 @router.get("/render")
 async def render_template(template: str):
     """
-    VULNERABILITY: Server-Side Template Injection (SSTI)
-    Attacker can use: {{7*7}} or {{config.items()}}
+    Fixed: Template Injection prevented by removing eval() and using safe string operations
+    Returns the template as-is without executing any code
     """
-    try:
-        # Using eval is extremely dangerous
-        result = eval(f"f'{template}'")
-        return {"rendered": result}
-    except Exception as e:
-        return {"error": str(e)}
+    # Safe approach: Don't execute template code, just return sanitized version
+    # In a real app, use a safe templating engine with sandboxing (e.g., Jinja2 with autoescape)
+    sanitized = template.replace('{', '{{').replace('}', '}}')
+    return {"rendered": sanitized}
 
-# VULNERABILITY: Code Injection
+# Fixed: Code Injection prevented
 @router.post("/calculate")
 async def calculate(expression: str):
     """
-    VULNERABILITY: Code Injection via eval
-    Attacker can execute arbitrary Python code
-    Example: __import__('os').system('cat /etc/passwd')
+    Fixed: Code Injection prevented by using safe expression evaluation
+    Validates input and uses ast.literal_eval for safe mathematical operations
     """
+    import ast
+    import operator
+
+    # Define allowed operators for safe calculation
+    allowed_operators = {
+        ast.Add: operator.add,
+        ast.Sub: operator.sub,
+        ast.Mult: operator.mul,
+        ast.Div: operator.truediv,
+        ast.Pow: operator.pow,
+        ast.USub: operator.neg,
+    }
+
+    def safe_eval(node):
+        if isinstance(node, ast.Num):
+            return node.n
+        elif isinstance(node, ast.BinOp):
+            left = safe_eval(node.left)
+            right = safe_eval(node.right)
+            op_type = type(node.op)
+            if op_type not in allowed_operators:
+                raise ValueError(f"Operator not allowed: {op_type.__name__}")
+            return allowed_operators[op_type](left, right)
+        elif isinstance(node, ast.UnaryOp):
+            operand = safe_eval(node.operand)
+            op_type = type(node.op)
+            if op_type not in allowed_operators:
+                raise ValueError(f"Operator not allowed: {op_type.__name__}")
+            return allowed_operators[op_type](operand)
+        else:
+            raise ValueError(f"Unsupported operation: {type(node).__name__}")
+
     try:
-        result = eval(expression)
+        # Parse the expression safely
+        tree = ast.parse(expression, mode='eval')
+        result = safe_eval(tree.body)
         return {"expression": expression, "result": result}
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-# VULNERABILITY: Path Traversal in SQL
+# Fixed: Path Traversal and SQL Injection prevented
 @router.get("/load-sql")
 async def load_sql_file(filepath: str):
     """
-    VULNERABILITY: Path Traversal + SQL Injection
-    Attacker can read arbitrary files and execute SQL
+    Fixed: Path Traversal and SQL Injection prevented
+    Validates file path, restricts to safe directory, and uses parameterized queries
     """
-    try:
-        with open(filepath, 'r') as f:
-            sql_content = f.read()
+    import pathlib
 
-        cursor = db_conn.cursor()
-        cursor.execute(sql_content)
-        return {"message": "SQL executed", "file": filepath}
+    try:
+        # Define allowed directory for SQL files
+        allowed_dir = pathlib.Path("/app/sql_files").resolve()
+
+        # Resolve the requested path and ensure it's within allowed directory
+        requested_path = (allowed_dir / filepath).resolve()
+
+        # Prevent path traversal by checking if resolved path is within allowed directory
+        if not str(requested_path).startswith(str(allowed_dir)):
+            raise HTTPException(status_code=403, detail="Access to this path is not allowed")
+
+        # Validate file extension
+        if not str(requested_path).endswith('.sql'):
+            raise HTTPException(status_code=400, detail="Only .sql files are allowed")
+
+        # Check if file exists
+        if not requested_path.exists() or not requested_path.is_file():
+            raise HTTPException(status_code=404, detail="File not found")
+
+        # For safety: In production, validate/sanitize SQL content or use stored procedures
+        # Never execute arbitrary SQL. This is a demonstration only.
+        # Better approach: Use parameterized queries or stored procedures
+        raise HTTPException(
+            status_code=501,
+            detail="Direct SQL execution disabled for security. Use parameterized queries or stored procedures."
+        )
+
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
