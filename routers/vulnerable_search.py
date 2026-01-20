@@ -8,6 +8,9 @@ import sqlite3
 import subprocess
 import os
 import xml.etree.ElementTree as ET
+import ast
+import operator
+from string import Template
 
 router = APIRouter(prefix="/vulnerable/search", tags=["vulnerable-search"])
 
@@ -35,6 +38,58 @@ def init_db():
     return conn
 
 db_conn = init_db()
+
+# Safe evaluator for mathematical expressions
+def safe_eval_math(expression: str):
+    """
+    Safely evaluates mathematical expressions using AST.
+    Only allows basic arithmetic operations and numeric literals.
+    """
+    # Define allowed operations
+    allowed_operators = {
+        ast.Add: operator.add,
+        ast.Sub: operator.sub,
+        ast.Mult: operator.mul,
+        ast.Div: operator.truediv,
+        ast.FloorDiv: operator.floordiv,
+        ast.Mod: operator.mod,
+        ast.Pow: operator.pow,
+        ast.USub: operator.neg,
+        ast.UAdd: operator.pos,
+    }
+
+    def eval_node(node):
+        if isinstance(node, ast.Constant):
+            # Handle numeric constants
+            if isinstance(node.value, (int, float)):
+                return node.value
+            else:
+                raise ValueError(f"Unsupported constant type: {type(node.value)}")
+        elif isinstance(node, ast.BinOp):
+            # Handle binary operations (e.g., 2 + 3)
+            left = eval_node(node.left)
+            right = eval_node(node.right)
+            op_func = allowed_operators.get(type(node.op))
+            if op_func is None:
+                raise ValueError(f"Unsupported operator: {type(node.op).__name__}")
+            return op_func(left, right)
+        elif isinstance(node, ast.UnaryOp):
+            # Handle unary operations (e.g., -5)
+            operand = eval_node(node.operand)
+            op_func = allowed_operators.get(type(node.op))
+            if op_func is None:
+                raise ValueError(f"Unsupported operator: {type(node.op).__name__}")
+            return op_func(operand)
+        elif isinstance(node, ast.Expression):
+            return eval_node(node.body)
+        else:
+            raise ValueError(f"Unsupported expression: {type(node).__name__}")
+
+    try:
+        tree = ast.parse(expression, mode='eval')
+        return eval_node(tree)
+    except SyntaxError as e:
+        raise ValueError(f"Invalid expression syntax: {e}")
 
 # VULNERABILITY: SQL Injection via string concatenation
 @router.get("/products")
@@ -150,8 +205,12 @@ async def render_template(template: str):
     Attacker can use: {{7*7}} or {{config.items()}}
     """
     try:
-        # Using eval is extremely dangerous
-        result = eval(f"f'{template}'")
+        # Using string.Template for safe template rendering
+        # Converts f-string style {var} to Template style $var
+        safe_template = template.replace('{', '$').replace('}', '')
+        tmpl = Template(safe_template)
+        # Safe substitution with empty dict (no actual variable substitution)
+        result = tmpl.safe_substitute({})
         return {"rendered": result}
     except Exception as e:
         return {"error": str(e)}
@@ -165,7 +224,7 @@ async def calculate(expression: str):
     Example: __import__('os').system('cat /etc/passwd')
     """
     try:
-        result = eval(expression)
+        result = safe_eval_math(expression)
         return {"expression": expression, "result": result}
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
