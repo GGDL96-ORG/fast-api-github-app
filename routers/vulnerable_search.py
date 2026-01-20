@@ -7,6 +7,7 @@ from typing import Optional
 import sqlite3
 import subprocess
 import os
+import re
 import xml.etree.ElementTree as ET
 
 router = APIRouter(prefix="/vulnerable/search", tags=["vulnerable-search"])
@@ -66,17 +67,21 @@ async def admin_login(username: str, password: str):
         return {"message": "Login successful", "user": username}
     raise HTTPException(status_code=401, detail="Invalid credentials")
 
-# VULNERABILITY: Command Injection
 @router.get("/ping")
 async def ping_host(host: str):
     """
-    VULNERABILITY: Command Injection - User input passed directly to shell
-    Attacker can use: 8.8.8.8; cat /etc/passwd
+    Ping a host safely using parameterized subprocess call.
+    Input is validated to allow only hostnames and IP addresses.
     """
-    # Directly using user input in shell command
+    # Validate input to allow only valid hostnames and IP addresses
+    if not re.match(r'^[a-zA-Z0-9.-]+$', host):
+        raise HTTPException(status_code=400, detail="Invalid host format")
+
+    # Use list form instead of shell=True to prevent command injection
+    command_list = ["ping", "-c", "4", host]
     command = f"ping -c 4 {host}"
     try:
-        result = subprocess.run(command, shell=True, capture_output=True, text=True, timeout=5)
+        result = subprocess.run(command_list, shell=False, capture_output=True, text=True, timeout=5)
         return {
             "command": command,
             "output": result.stdout,
@@ -85,15 +90,20 @@ async def ping_host(host: str):
     except Exception as e:
         return {"error": str(e)}
 
-# VULNERABILITY: OS Command Injection via file operations
 @router.get("/backup")
 async def backup_file(filename: str):
     """
-    VULNERABILITY: Command Injection through file operations
-    Attacker can inject: file.txt && rm -rf /
+    Backup a file safely using parameterized subprocess call.
+    Input is validated to prevent path traversal and command injection.
     """
+    # Validate filename to prevent path traversal and command injection
+    if not re.match(r'^[a-zA-Z0-9._-]+$', filename):
+        raise HTTPException(status_code=400, detail="Invalid filename format")
+
+    # Use list form instead of shell=True to prevent command injection
+    command_list = ["tar", "-czf", "backup.tar.gz", filename]
     command = f"tar -czf backup.tar.gz {filename}"
-    result = subprocess.run(command, shell=True, capture_output=True, text=True)
+    result = subprocess.run(command_list, shell=False, capture_output=True, text=True)
     return {"command": command, "status": result.returncode}
 
 # VULNERABILITY: LDAP Injection
