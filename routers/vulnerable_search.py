@@ -7,6 +7,7 @@ from typing import Optional
 import sqlite3
 import subprocess
 import os
+import re
 import xml.etree.ElementTree as ET
 
 router = APIRouter(prefix="/vulnerable/search", tags=["vulnerable-search"])
@@ -73,10 +74,15 @@ async def ping_host(host: str):
     VULNERABILITY: Command Injection - User input passed directly to shell
     Attacker can use: 8.8.8.8; cat /etc/passwd
     """
-    # Directly using user input in shell command
+    # Validate host input to prevent command injection
+    if not re.match(r'^[a-zA-Z0-9\.\-]+$', host):
+        raise HTTPException(status_code=400, detail="Invalid host format")
+
+    # Use argument list instead of shell string to prevent injection
+    command_args = ["ping", "-c", "4", host]
     command = f"ping -c 4 {host}"
     try:
-        result = subprocess.run(command, shell=True, capture_output=True, text=True, timeout=5)
+        result = subprocess.run(command_args, shell=False, capture_output=True, text=True, timeout=5)
         return {
             "command": command,
             "output": result.stdout,
@@ -92,8 +98,14 @@ async def backup_file(filename: str):
     VULNERABILITY: Command Injection through file operations
     Attacker can inject: file.txt && rm -rf /
     """
+    # Validate filename to prevent command injection
+    if not re.match(r'^[a-zA-Z0-9_\.\-/]+$', filename) or '..' in filename:
+        raise HTTPException(status_code=400, detail="Invalid filename format")
+
+    # Use argument list instead of shell string to prevent injection
+    command_args = ["tar", "-czf", "backup.tar.gz", filename]
     command = f"tar -czf backup.tar.gz {filename}"
-    result = subprocess.run(command, shell=True, capture_output=True, text=True)
+    result = subprocess.run(command_args, shell=False, capture_output=True, text=True)
     return {"command": command, "status": result.returncode}
 
 # VULNERABILITY: LDAP Injection
