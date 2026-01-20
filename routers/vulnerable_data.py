@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel
 import hashlib
 import base64
-import pickle
+import json
 import os
 
 router = APIRouter(prefix="/vulnerable/data", tags=["vulnerable-data"])
@@ -93,19 +93,39 @@ async def secure_encrypt(data: str):
     encrypted = weak_encrypt(data, ENCRYPTION_KEY)
     return {"encrypted": encrypted, "key_hint": "Check the source code"}
 
-# VULNERABILITY: Insecure deserialization
+# FIXED: Secure deserialization using JSON instead of pickle
 @router.post("/deserialize")
 async def deserialize_object(data: str):
     """
-    VULNERABILITY: Insecure deserialization using pickle
-    Can lead to arbitrary code execution
+    Deserializes base64-encoded JSON data safely.
+
+    BREAKING CHANGE: This endpoint previously used pickle.loads() which has been
+    replaced with json.loads() for security. Pickle deserialization can execute
+    arbitrary code and is a critical security vulnerability.
+
+    Supported data types: dict, list, str, int, float, bool, None
+
+    Migration: Clients must send base64-encoded JSON instead of pickled objects.
+    Convert Python objects to JSON-serializable formats before encoding.
     """
     try:
         decoded = base64.b64decode(data)
-        obj = pickle.loads(decoded)
+        obj = json.loads(decoded.decode('utf-8'))
         return {"result": str(obj)}
+    except json.JSONDecodeError as e:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid JSON data. This endpoint now accepts only JSON-serializable data "
+                   f"(not pickle). Error: {str(e)}"
+        )
+    except UnicodeDecodeError as e:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Data must be valid UTF-8 encoded JSON. If you're sending pickled data, "
+                   f"please migrate to JSON format. Error: {str(e)}"
+        )
     except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=f"Deserialization error: {str(e)}")
 
 # VULNERABILITY: Exposing sensitive data in error messages
 @router.get("/config")
