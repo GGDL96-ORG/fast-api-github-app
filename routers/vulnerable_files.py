@@ -8,6 +8,9 @@ import os
 import shutil
 from typing import Optional
 
+# Configurable temp directory (defaults to /tmp for backward compatibility)
+TEMP_DIR = os.getenv("TEMP_DIR", "/tmp")
+
 router = APIRouter(prefix="/vulnerable/files", tags=["vulnerable-files"])
 
 # VULNERABILITY: Path Traversal
@@ -47,7 +50,7 @@ async def upload_file(file: UploadFile = File(...)):
     - No malware scanning
     - Files stored in web-accessible directory
     """
-    upload_dir = "/tmp/uploads"
+    upload_dir = os.path.join(TEMP_DIR, "uploads")
     os.makedirs(upload_dir, exist_ok=True)
 
     file_path = os.path.join(upload_dir, file.filename)
@@ -69,7 +72,7 @@ async def upload_script(file: UploadFile = File(...)):
     VULNERABILITY: Allows uploading executable files
     Attacker can upload .php, .py, .sh files and execute them
     """
-    file_path = f"/tmp/{file.filename}"
+    file_path = os.path.join(TEMP_DIR, file.filename)
 
     with open(file_path, "wb") as buffer:
         content = await file.read()
@@ -108,10 +111,8 @@ async def create_temp_file(content: str):
     VULNERABILITY: Predictable temporary file names
     Race condition vulnerability (TOCTOU)
     """
-    import tempfile
-
     # Predictable file name
-    temp_file = f"/tmp/tempfile_{os.getpid()}.txt"
+    temp_file = os.path.join(TEMP_DIR, f"tempfile_{os.getpid()}.txt")
 
     with open(temp_file, 'w') as f:
         f.write(content)
@@ -155,7 +156,7 @@ async def read_secure_file(filename: str):
     VULNERABILITY: Follows symbolic links
     Attacker can create symlink to sensitive files
     """
-    base_dir = "/tmp/safe_files"
+    base_dir = os.path.join(TEMP_DIR, "safe_files")
     file_path = os.path.join(base_dir, filename)
 
     # Vulnerable - follows symlinks
