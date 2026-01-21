@@ -8,8 +8,79 @@ import sqlite3
 import subprocess
 import os
 import xml.etree.ElementTree as ET
+import ast
+import operator
+from jinja2.sandbox import SandboxedEnvironment
 
 router = APIRouter(prefix="/vulnerable/search", tags=["vulnerable-search"])
+
+# Safe math expression evaluator
+def safe_eval_math(expr: str):
+    """
+    Safely evaluate mathematical expressions using AST.
+    Only allows basic math operations: +, -, *, /, //, %, **
+    and functions: abs, round, min, max
+    """
+    allowed_operators = {
+        ast.Add: operator.add,
+        ast.Sub: operator.sub,
+        ast.Mult: operator.mul,
+        ast.Div: operator.truediv,
+        ast.FloorDiv: operator.floordiv,
+        ast.Mod: operator.mod,
+        ast.Pow: operator.pow,
+        ast.USub: operator.neg,
+        ast.UAdd: operator.pos,
+    }
+
+    allowed_functions = {
+        'abs': abs,
+        'round': round,
+        'min': min,
+        'max': max,
+    }
+
+    def eval_node(node):
+        if isinstance(node, ast.Constant):  # Python 3.8+
+            return node.value
+        elif isinstance(node, ast.Num):  # Python 3.7 compatibility
+            return node.n
+        elif isinstance(node, ast.BinOp):
+            left = eval_node(node.left)
+            right = eval_node(node.right)
+            op = allowed_operators.get(type(node.op))
+            if op is None:
+                raise ValueError(f"Operator {type(node.op).__name__} not allowed")
+            return op(left, right)
+        elif isinstance(node, ast.UnaryOp):
+            operand = eval_node(node.operand)
+            op = allowed_operators.get(type(node.op))
+            if op is None:
+                raise ValueError(f"Operator {type(node.op).__name__} not allowed")
+            return op(operand)
+        elif isinstance(node, ast.Call):
+            if not isinstance(node.func, ast.Name):
+                raise ValueError("Only simple function calls allowed")
+            func_name = node.func.id
+            func = allowed_functions.get(func_name)
+            if func is None:
+                raise ValueError(f"Function {func_name} not allowed")
+            args = [eval_node(arg) for arg in node.args]
+            return func(*args)
+        elif isinstance(node, ast.Expression):
+            return eval_node(node.body)
+        elif isinstance(node, ast.List):
+            return [eval_node(elem) for elem in node.elts]
+        elif isinstance(node, ast.Tuple):
+            return tuple(eval_node(elem) for elem in node.elts)
+        else:
+            raise ValueError(f"Node type {type(node).__name__} not allowed")
+
+    try:
+        tree = ast.parse(expr, mode='eval')
+        return eval_node(tree)
+    except (SyntaxError, ValueError) as e:
+        raise ValueError(f"Invalid expression: {e}")
 
 # Initialize SQLite database
 def init_db():
@@ -142,30 +213,32 @@ async def parse_xml(xml_data: str):
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-# VULNERABILITY: Template Injection
+# FIXED: Template Injection - now using sandboxed Jinja2
 @router.get("/render")
 async def render_template(template: str):
     """
-    VULNERABILITY: Server-Side Template Injection (SSTI)
-    Attacker can use: {{7*7}} or {{config.items()}}
+    FIXED: Server-Side Template Injection (SSTI) - using sandboxed Jinja2
+    Template rendering is now safe with restricted execution environment
     """
     try:
-        # Using eval is extremely dangerous
-        result = eval(f"f'{template}'")
+        # Use Jinja2 sandboxed environment for safe template rendering
+        env = SandboxedEnvironment()
+        jinja_template = env.from_string(template)
+        result = jinja_template.render()
         return {"rendered": result}
     except Exception as e:
         return {"error": str(e)}
 
-# VULNERABILITY: Code Injection
+# FIXED: Code Injection prevented with safe math evaluator
 @router.post("/calculate")
 async def calculate(expression: str):
     """
-    VULNERABILITY: Code Injection via eval
-    Attacker can execute arbitrary Python code
-    Example: __import__('os').system('cat /etc/passwd')
+    FIXED: Code Injection via eval replaced with safe AST-based math evaluator
+    Safely evaluates mathematical expressions with whitelisted operators (+, -, *, /, %, **)
+    and functions (abs, round, min, max). Prevents arbitrary code execution.
     """
     try:
-        result = eval(expression)
+        result = safe_eval_math(expression)
         return {"expression": expression, "result": result}
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
