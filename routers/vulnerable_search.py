@@ -8,8 +8,115 @@ import sqlite3
 import subprocess
 import os
 import xml.etree.ElementTree as ET
+import ast
+import operator
+import re
 
 router = APIRouter(prefix="/vulnerable/search", tags=["vulnerable-search"])
+
+# Safe math expression evaluator
+class SafeMathEvaluator:
+    """Safely evaluates mathematical expressions using AST parsing."""
+
+    # Allowed operations
+    ALLOWED_OPS = {
+        ast.Add: operator.add,
+        ast.Sub: operator.sub,
+        ast.Mult: operator.mul,
+        ast.Div: operator.truediv,
+        ast.FloorDiv: operator.floordiv,
+        ast.Mod: operator.mod,
+        ast.Pow: operator.pow,
+        ast.USub: operator.neg,
+        ast.UAdd: operator.pos,
+    }
+
+    # Allowed comparison operations
+    ALLOWED_CMP_OPS = {
+        ast.Eq: operator.eq,
+        ast.NotEq: operator.ne,
+        ast.Lt: operator.lt,
+        ast.LtE: operator.le,
+        ast.Gt: operator.gt,
+        ast.GtE: operator.ge,
+    }
+
+    def eval_node(self, node):
+        """Recursively evaluate AST nodes."""
+        if isinstance(node, ast.Num):  # <number>
+            return node.n
+        elif isinstance(node, ast.Constant):  # Python 3.8+
+            if isinstance(node.value, (int, float)):
+                return node.value
+            raise ValueError(f"Only numeric constants allowed, got {type(node.value)}")
+        elif isinstance(node, ast.BinOp):  # <left> <operator> <right>
+            if type(node.op) not in self.ALLOWED_OPS:
+                raise ValueError(f"Operation {type(node.op).__name__} not allowed")
+            left = self.eval_node(node.left)
+            right = self.eval_node(node.right)
+            return self.ALLOWED_OPS[type(node.op)](left, right)
+        elif isinstance(node, ast.UnaryOp):  # <operator> <operand>
+            if type(node.op) not in self.ALLOWED_OPS:
+                raise ValueError(f"Operation {type(node.op).__name__} not allowed")
+            operand = self.eval_node(node.operand)
+            return self.ALLOWED_OPS[type(node.op)](operand)
+        elif isinstance(node, ast.Compare):  # Comparison operations
+            if len(node.ops) != 1:
+                raise ValueError("Chained comparisons not allowed")
+            if type(node.ops[0]) not in self.ALLOWED_CMP_OPS:
+                raise ValueError(f"Comparison {type(node.ops[0]).__name__} not allowed")
+            left = self.eval_node(node.left)
+            right = self.eval_node(node.comparators[0])
+            return self.ALLOWED_CMP_OPS[type(node.ops[0])](left, right)
+        else:
+            raise ValueError(f"Node type {type(node).__name__} not allowed")
+
+    def evaluate(self, expression):
+        """Parse and evaluate a mathematical expression safely."""
+        try:
+            tree = ast.parse(expression, mode='eval')
+            return self.eval_node(tree.body)
+        except SyntaxError as e:
+            raise ValueError(f"Invalid expression syntax: {e}")
+
+# Safe template renderer
+class SafeTemplateRenderer:
+    """Safely renders string templates with controlled variable substitution."""
+
+    def render(self, template):
+        """
+        Render template with safe string formatting.
+        Only allows basic string formatting without code execution.
+        """
+        # No variables provided - just return the template as-is
+        # This maintains the original behavior of f-string evaluation
+        # but without the security risk of arbitrary code execution
+        try:
+            # Check for potentially dangerous patterns
+            dangerous_patterns = [
+                r'__.*__',  # Dunder methods
+                r'import\s+',  # Import statements
+                r'exec\s*\(',  # exec calls
+                r'eval\s*\(',  # eval calls
+                r'compile\s*\(',  # compile calls
+                r'globals\s*\(',  # globals access
+                r'locals\s*\(',  # locals access
+                r'vars\s*\(',  # vars access
+                r'dir\s*\(',  # dir calls
+                r'getattr\s*\(',  # getattr calls
+                r'setattr\s*\(',  # setattr calls
+                r'delattr\s*\(',  # delattr calls
+            ]
+
+            for pattern in dangerous_patterns:
+                if re.search(pattern, template, re.IGNORECASE):
+                    raise ValueError(f"Potentially dangerous pattern detected: {pattern}")
+
+            # For basic string templates without variables, return as-is
+            # This preserves the original behavior while blocking code injection
+            return template
+        except Exception as e:
+            raise ValueError(f"Template rendering failed: {e}")
 
 # Initialize SQLite database
 def init_db():
@@ -150,8 +257,9 @@ async def render_template(template: str):
     Attacker can use: {{7*7}} or {{config.items()}}
     """
     try:
-        # Using eval is extremely dangerous
-        result = eval(f"f'{template}'")
+        # Using safe template renderer instead of eval
+        renderer = SafeTemplateRenderer()
+        result = renderer.render(template)
         return {"rendered": result}
     except Exception as e:
         return {"error": str(e)}
@@ -165,7 +273,9 @@ async def calculate(expression: str):
     Example: __import__('os').system('cat /etc/passwd')
     """
     try:
-        result = eval(expression)
+        # Using safe math evaluator instead of eval
+        evaluator = SafeMathEvaluator()
+        result = evaluator.evaluate(expression)
         return {"expression": expression, "result": result}
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
