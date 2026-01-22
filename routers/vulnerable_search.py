@@ -8,6 +8,8 @@ import sqlite3
 import subprocess
 import os
 import xml.etree.ElementTree as ET
+from jinja2.sandbox import SandboxedEnvironment
+from simpleeval import simple_eval
 
 router = APIRouter(prefix="/vulnerable/search", tags=["vulnerable-search"])
 
@@ -142,30 +144,35 @@ async def parse_xml(xml_data: str):
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-# VULNERABILITY: Template Injection
+# FIXED: Template rendering using Jinja2 SandboxedEnvironment
 @router.get("/render")
 async def render_template(template: str):
     """
-    VULNERABILITY: Server-Side Template Injection (SSTI)
-    Attacker can use: {{7*7}} or {{config.items()}}
+    Secure template rendering using Jinja2 SandboxedEnvironment.
+    The sandbox restricts access to unsafe attributes and methods,
+    preventing Server-Side Template Injection (SSTI) attacks.
     """
     try:
-        # Using eval is extremely dangerous
-        result = eval(f"f'{template}'")
+        # Use Jinja2 SandboxedEnvironment with autoescaping for safe rendering
+        env = SandboxedEnvironment(autoescape=True)
+        rendered_template = env.from_string(template)
+        result = rendered_template.render()
         return {"rendered": result}
     except Exception as e:
         return {"error": str(e)}
 
-# VULNERABILITY: Code Injection
+# FIXED: Safe expression evaluation using simpleeval
 @router.post("/calculate")
 async def calculate(expression: str):
     """
-    VULNERABILITY: Code Injection via eval
-    Attacker can execute arbitrary Python code
-    Example: __import__('os').system('cat /etc/passwd')
+    Secure mathematical expression evaluation using simpleeval.
+    Only allows safe mathematical operations (arithmetic, comparisons, etc.)
+    and prevents execution of arbitrary Python code or system commands.
+    Supports expressions like: 2+2, 10*5, (3+4)*2, etc.
     """
     try:
-        result = eval(expression)
+        # Use simpleeval for safe evaluation of mathematical expressions
+        result = simple_eval(expression)
         return {"expression": expression, "result": result}
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
