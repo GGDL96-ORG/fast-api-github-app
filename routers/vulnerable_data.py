@@ -7,6 +7,7 @@ from pydantic import BaseModel
 import hashlib
 import base64
 import pickle
+import io
 import os
 
 router = APIRouter(prefix="/vulnerable/data", tags=["vulnerable-data"])
@@ -93,16 +94,34 @@ async def secure_encrypt(data: str):
     encrypted = weak_encrypt(data, ENCRYPTION_KEY)
     return {"encrypted": encrypted, "key_hint": "Check the source code"}
 
-# VULNERABILITY: Insecure deserialization
+class RestrictedUnpickler(pickle.Unpickler):
+    """
+    Restricted unpickler that only allows safe built-in types.
+    Prevents arbitrary code execution by restricting which classes can be instantiated.
+    """
+    # Whitelist of safe built-in types that can be unpickled
+    SAFE_MODULES = {
+        'builtins': {'dict', 'list', 'tuple', 'set', 'frozenset', 'str', 'int', 'float', 'bool', 'bytes', 'NoneType'},
+        '__builtin__': {'dict', 'list', 'tuple', 'set', 'frozenset', 'str', 'int', 'float', 'bool', 'bytes', 'NoneType'},
+    }
+
+    def find_class(self, module, name):
+        """Only allow safe built-in types to be unpickled."""
+        if module in self.SAFE_MODULES and name in self.SAFE_MODULES[module]:
+            return super().find_class(module, name)
+        # Raise an exception for any non-whitelisted class
+        raise pickle.UnpicklingError(f"Attempting to unpickle unsafe class: {module}.{name}")
+
+
 @router.post("/deserialize")
 async def deserialize_object(data: str):
     """
-    VULNERABILITY: Insecure deserialization using pickle
-    Can lead to arbitrary code execution
+    Deserializes pickle data with safety restrictions.
+    Only allows safe built-in types to prevent arbitrary code execution.
     """
     try:
         decoded = base64.b64decode(data)
-        obj = pickle.loads(decoded)
+        obj = RestrictedUnpickler(io.BytesIO(decoded)).load()
         return {"result": str(obj)}
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
