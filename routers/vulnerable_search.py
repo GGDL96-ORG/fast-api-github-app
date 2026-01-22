@@ -8,6 +8,8 @@ import sqlite3
 import subprocess
 import os
 import xml.etree.ElementTree as ET
+import numexpr as ne
+from jinja2.sandbox import SandboxedEnvironment
 
 router = APIRouter(prefix="/vulnerable/search", tags=["vulnerable-search"])
 
@@ -150,8 +152,10 @@ async def render_template(template: str):
     Attacker can use: {{7*7}} or {{config.items()}}
     """
     try:
-        # Using eval is extremely dangerous
-        result = eval(f"f'{template}'")
+        # Fixed: Use Jinja2 SandboxedEnvironment instead of eval for safe template rendering
+        env = SandboxedEnvironment()
+        jinja_template = env.from_string(template)
+        result = jinja_template.render()
         return {"rendered": result}
     except Exception as e:
         return {"error": str(e)}
@@ -165,7 +169,9 @@ async def calculate(expression: str):
     Example: __import__('os').system('cat /etc/passwd')
     """
     try:
-        result = eval(expression)
+        # Fixed: Use numexpr for safe mathematical expression evaluation
+        # Supports arithmetic operations but prevents arbitrary code execution
+        result = ne.evaluate(expression).item()
         return {"expression": expression, "result": result}
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
