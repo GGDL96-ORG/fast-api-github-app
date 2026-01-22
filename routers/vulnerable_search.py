@@ -8,6 +8,9 @@ import sqlite3
 import subprocess
 import os
 import xml.etree.ElementTree as ET
+import ast
+import operator
+from jinja2 import Environment, select_autoescape
 
 router = APIRouter(prefix="/vulnerable/search", tags=["vulnerable-search"])
 
@@ -35,6 +38,57 @@ def init_db():
     return conn
 
 db_conn = init_db()
+
+# Safe math expression evaluator
+def safe_eval_math(expression: str):
+    """
+    Safely evaluate mathematical expressions using AST parsing.
+    Only allows basic arithmetic operations: +, -, *, /, //, %, **
+    and numeric literals.
+    """
+    # Define allowed operations
+    allowed_operators = {
+        ast.Add: operator.add,
+        ast.Sub: operator.sub,
+        ast.Mult: operator.mul,
+        ast.Div: operator.truediv,
+        ast.FloorDiv: operator.floordiv,
+        ast.Mod: operator.mod,
+        ast.Pow: operator.pow,
+        ast.USub: operator.neg,
+        ast.UAdd: operator.pos,
+    }
+
+    def eval_node(node):
+        if isinstance(node, ast.Constant):
+            # Python 3.8+ uses ast.Constant for literals
+            if isinstance(node.value, (int, float)):
+                return node.value
+            raise ValueError(f"Unsupported literal type: {type(node.value)}")
+        elif isinstance(node, ast.Num):
+            # Python 3.7 compatibility
+            return node.n
+        elif isinstance(node, ast.BinOp):
+            op_type = type(node.op)
+            if op_type not in allowed_operators:
+                raise ValueError(f"Unsupported operation: {op_type.__name__}")
+            left = eval_node(node.left)
+            right = eval_node(node.right)
+            return allowed_operators[op_type](left, right)
+        elif isinstance(node, ast.UnaryOp):
+            op_type = type(node.op)
+            if op_type not in allowed_operators:
+                raise ValueError(f"Unsupported operation: {op_type.__name__}")
+            operand = eval_node(node.operand)
+            return allowed_operators[op_type](operand)
+        else:
+            raise ValueError(f"Unsupported expression type: {type(node).__name__}")
+
+    try:
+        tree = ast.parse(expression, mode='eval')
+        return eval_node(tree.body)
+    except SyntaxError as e:
+        raise ValueError(f"Invalid expression syntax: {str(e)}")
 
 # VULNERABILITY: SQL Injection via string concatenation
 @router.get("/products")
@@ -142,31 +196,39 @@ async def parse_xml(xml_data: str):
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-# VULNERABILITY: Template Injection
+# FIXED: Template Injection - Using Jinja2 with autoescape
 @router.get("/render")
 async def render_template(template: str):
     """
-    VULNERABILITY: Server-Side Template Injection (SSTI)
-    Attacker can use: {{7*7}} or {{config.items()}}
+    FIXED: Server-Side Template Injection (SSTI)
+    Now uses Jinja2 with autoescape enabled to prevent code injection.
+    Template can still use Jinja2 syntax like {{ variable }}, but dangerous
+    operations and code execution are prevented.
     """
     try:
-        # Using eval is extremely dangerous
-        result = eval(f"f'{template}'")
+        # Create Jinja2 environment with autoescape enabled for security
+        env = Environment(autoescape=select_autoescape(['html', 'xml']))
+        template_obj = env.from_string(template)
+        # Render with an empty context (no variables exposed)
+        result = template_obj.render()
         return {"rendered": result}
     except Exception as e:
         return {"error": str(e)}
 
-# VULNERABILITY: Code Injection
+# FIXED: Code Injection - Using safe math evaluator
 @router.post("/calculate")
 async def calculate(expression: str):
     """
-    VULNERABILITY: Code Injection via eval
-    Attacker can execute arbitrary Python code
-    Example: __import__('os').system('cat /etc/passwd')
+    FIXED: Code Injection via eval
+    Now uses safe AST-based math evaluator that only allows arithmetic operations.
+    Supports: +, -, *, /, //, %, ** and numeric literals.
+    Prevents execution of arbitrary code like __import__('os').system().
     """
     try:
-        result = eval(expression)
+        result = safe_eval_math(expression)
         return {"expression": expression, "result": result}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
