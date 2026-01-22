@@ -6,9 +6,16 @@ from fastapi import APIRouter, HTTPException, UploadFile, File
 from fastapi.responses import FileResponse
 import os
 import shutil
+import tempfile
 from typing import Optional
 
 router = APIRouter(prefix="/vulnerable/files", tags=["vulnerable-files"])
+
+# Initialize secure persistent directories at module load
+_UPLOAD_DIR = tempfile.mkdtemp(prefix="uploads_")
+_SCRIPT_DIR = tempfile.mkdtemp(prefix="scripts_")
+_EXTRACT_DIR = tempfile.mkdtemp(prefix="extract_")
+_SAFE_FILES_DIR = tempfile.mkdtemp(prefix="safe_files_")
 
 # VULNERABILITY: Path Traversal
 @router.get("/read")
@@ -47,7 +54,7 @@ async def upload_file(file: UploadFile = File(...)):
     - No malware scanning
     - Files stored in web-accessible directory
     """
-    upload_dir = "/tmp/uploads"
+    upload_dir = _UPLOAD_DIR
     os.makedirs(upload_dir, exist_ok=True)
 
     file_path = os.path.join(upload_dir, file.filename)
@@ -69,7 +76,7 @@ async def upload_script(file: UploadFile = File(...)):
     VULNERABILITY: Allows uploading executable files
     Attacker can upload .php, .py, .sh files and execute them
     """
-    file_path = f"/tmp/{file.filename}"
+    file_path = os.path.join(_SCRIPT_DIR, file.filename)
 
     with open(file_path, "wb") as buffer:
         content = await file.read()
@@ -92,6 +99,10 @@ async def extract_zip(filename: str, destination: str = "/tmp"):
     """
     import zipfile
 
+    # Use secure directory when default /tmp is specified
+    if destination == "/tmp":
+        destination = _EXTRACT_DIR
+
     try:
         with zipfile.ZipFile(filename, 'r') as zip_ref:
             # Vulnerable extraction without path validation
@@ -108,13 +119,15 @@ async def create_temp_file(content: str):
     VULNERABILITY: Predictable temporary file names
     Race condition vulnerability (TOCTOU)
     """
-    import tempfile
+    # Use secure temporary file creation
+    fd, temp_file = tempfile.mkstemp(suffix=".txt", prefix="tempfile_")
 
-    # Predictable file name
-    temp_file = f"/tmp/tempfile_{os.getpid()}.txt"
-
-    with open(temp_file, 'w') as f:
-        f.write(content)
+    try:
+        with os.fdopen(fd, 'w') as f:
+            f.write(content)
+    except Exception:
+        os.close(fd)
+        raise
 
     return {"path": temp_file, "content": content}
 
@@ -155,7 +168,7 @@ async def read_secure_file(filename: str):
     VULNERABILITY: Follows symbolic links
     Attacker can create symlink to sensitive files
     """
-    base_dir = "/tmp/safe_files"
+    base_dir = _SAFE_FILES_DIR
     file_path = os.path.join(base_dir, filename)
 
     # Vulnerable - follows symlinks
