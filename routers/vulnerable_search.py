@@ -66,17 +66,17 @@ async def admin_login(username: str, password: str):
         return {"message": "Login successful", "user": username}
     raise HTTPException(status_code=401, detail="Invalid credentials")
 
-# VULNERABILITY: Command Injection
+# Fixed: Command Injection prevented by using parameterized subprocess call
 @router.get("/ping")
 async def ping_host(host: str):
     """
-    VULNERABILITY: Command Injection - User input passed directly to shell
-    Attacker can use: 8.8.8.8; cat /etc/passwd
+    Fixed: Command injection prevented by using argument list instead of shell execution
     """
-    # Directly using user input in shell command
+    # Using argument list prevents command injection
+    command_list = ["ping", "-c", "4", host]
     command = f"ping -c 4 {host}"
     try:
-        result = subprocess.run(command, shell=True, capture_output=True, text=True, timeout=5)
+        result = subprocess.run(command_list, capture_output=True, text=True, timeout=5)
         return {
             "command": command,
             "output": result.stdout,
@@ -85,15 +85,15 @@ async def ping_host(host: str):
     except Exception as e:
         return {"error": str(e)}
 
-# VULNERABILITY: OS Command Injection via file operations
+# Fixed: OS Command Injection prevented by using parameterized subprocess call
 @router.get("/backup")
 async def backup_file(filename: str):
     """
-    VULNERABILITY: Command Injection through file operations
-    Attacker can inject: file.txt && rm -rf /
+    Fixed: Command injection prevented by using argument list instead of shell execution
     """
     command = f"tar -czf backup.tar.gz {filename}"
-    result = subprocess.run(command, shell=True, capture_output=True, text=True)
+    command_list = ["tar", "-czf", "backup.tar.gz", filename]
+    result = subprocess.run(command_list, capture_output=True, text=True)
     return {"command": command, "status": result.returncode}
 
 # VULNERABILITY: LDAP Injection
