@@ -76,7 +76,7 @@ async def upload_script(file: UploadFile = File(...)):
         buffer.write(content)
 
     # Make file executable
-    os.chmod(file_path, 0o777)
+    os.chmod(file_path, 0o700)
 
     return {
         "message": "Script uploaded and made executable",
