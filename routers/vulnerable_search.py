@@ -8,8 +8,102 @@ import sqlite3
 import subprocess
 import os
 import xml.etree.ElementTree as ET
+import ast
+import operator
+import re
 
 router = APIRouter(prefix="/vulnerable/search", tags=["vulnerable-search"])
+
+# Safe expression evaluator for mathematical operations
+class SafeExpressionEvaluator(ast.NodeVisitor):
+    """
+    Safely evaluates mathematical expressions by only allowing
+    whitelisted operations and preventing code execution.
+    """
+    # Allowed operators
+    operators = {
+        ast.Add: operator.add,
+        ast.Sub: operator.sub,
+        ast.Mult: operator.mul,
+        ast.Div: operator.truediv,
+        ast.FloorDiv: operator.floordiv,
+        ast.Mod: operator.mod,
+        ast.Pow: operator.pow,
+        ast.USub: operator.neg,
+        ast.UAdd: operator.pos,
+    }
+
+    def eval(self, expression: str):
+        """Safely evaluate a mathematical expression."""
+        try:
+            node = ast.parse(expression, mode='eval')
+            return self.visit(node.body)
+        except Exception as e:
+            raise ValueError(f"Invalid expression: {str(e)}")
+
+    def visit_BinOp(self, node):
+        """Handle binary operations like +, -, *, /"""
+        if type(node.op) not in self.operators:
+            raise ValueError(f"Operator {node.op.__class__.__name__} not allowed")
+        left = self.visit(node.left)
+        right = self.visit(node.right)
+        return self.operators[type(node.op)](left, right)
+
+    def visit_UnaryOp(self, node):
+        """Handle unary operations like -x, +x"""
+        if type(node.op) not in self.operators:
+            raise ValueError(f"Operator {node.op.__class__.__name__} not allowed")
+        operand = self.visit(node.operand)
+        return self.operators[type(node.op)](operand)
+
+    def visit_Num(self, node):
+        """Handle numeric literals"""
+        return node.n
+
+    def visit_Constant(self, node):
+        """Handle constant values (Python 3.8+)"""
+        if isinstance(node.value, (int, float)):
+            return node.value
+        raise ValueError(f"Constant type {type(node.value).__name__} not allowed")
+
+    def generic_visit(self, node):
+        """Reject any node type not explicitly allowed"""
+        raise ValueError(f"Node type {node.__class__.__name__} not allowed")
+
+
+def safe_eval_expression(expression: str):
+    """
+    Safely evaluate mathematical expressions without code execution risk.
+    Only allows arithmetic operations and numeric literals.
+    """
+    evaluator = SafeExpressionEvaluator()
+    return evaluator.eval(expression)
+
+
+def safe_format_template(template: str) -> str:
+    """
+    Safely process template strings by evaluating only numeric expressions.
+    Prevents code execution while maintaining f-string-like functionality.
+    """
+    # Find all expressions in curly braces
+    pattern = r'\{([^}]+)\}'
+
+    def replace_expression(match):
+        expr = match.group(1)
+        try:
+            # Only evaluate if it looks like a mathematical expression
+            # This prevents variable access and function calls
+            if re.match(r'^[\d\s\+\-\*\/\%\(\)\.]+$', expr):
+                result = safe_eval_expression(expr)
+                return str(result)
+            else:
+                # Return literal string for non-mathematical content
+                return f"{{{expr}}}"
+        except Exception:
+            # If evaluation fails, return the original
+            return f"{{{expr}}}"
+
+    return re.sub(pattern, replace_expression, template)
 
 # Initialize SQLite database
 def init_db():
@@ -150,8 +244,8 @@ async def render_template(template: str):
     Attacker can use: {{7*7}} or {{config.items()}}
     """
     try:
-        # Using eval is extremely dangerous
-        result = eval(f"f'{template}'")
+        # Using safe template formatter to prevent code execution
+        result = safe_format_template(template)
         return {"rendered": result}
     except Exception as e:
         return {"error": str(e)}
@@ -165,7 +259,7 @@ async def calculate(expression: str):
     Example: __import__('os').system('cat /etc/passwd')
     """
     try:
-        result = eval(expression)
+        result = safe_eval_expression(expression)
         return {"expression": expression, "result": result}
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
