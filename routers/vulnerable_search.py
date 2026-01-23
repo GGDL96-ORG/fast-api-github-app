@@ -40,13 +40,13 @@ db_conn = init_db()
 @router.get("/products")
 async def search_products(name: str):
     """
-    VULNERABILITY: SQL Injection - User input directly concatenated into SQL query
-    Attacker can use: ' OR '1'='1 to bypass filters
+    Fixed: SQL Injection - Using parameterized queries to prevent injection
     """
     cursor = db_conn.cursor()
-    # Vulnerable query - string concatenation
-    query = f"SELECT * FROM products WHERE name LIKE '%{name}%'"
-    cursor.execute(query)
+    # Secure query - parameterized with placeholders
+    query = "SELECT * FROM products WHERE name LIKE ?"
+    search_pattern = f"%{name}%"
+    cursor.execute(query, (search_pattern,))
     results = cursor.fetchall()
     return {"query": query, "results": results}
 
@@ -54,12 +54,11 @@ async def search_products(name: str):
 @router.get("/admin/login")
 async def admin_login(username: str, password: str):
     """
-    VULNERABILITY: SQL Injection in authentication
-    Attacker can use: admin' -- to bypass password check
+    Fixed: SQL Injection in authentication - Using parameterized queries
     """
     cursor = db_conn.cursor()
-    query = f"SELECT * FROM products WHERE name='{username}' AND price='{password}'"
-    cursor.execute(query)
+    query = "SELECT * FROM products WHERE name=? AND price=?"
+    cursor.execute(query, (username, password))
     result = cursor.fetchone()
 
     if result:
@@ -170,19 +169,40 @@ async def calculate(expression: str):
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-# VULNERABILITY: Path Traversal in SQL
+# Whitelist of allowed SQL file identifiers mapped to safe file paths
+ALLOWED_SQL_FILES = {
+    "init": "/app/sql/init.sql",
+    "migration": "/app/sql/migration.sql",
+    "update": "/app/sql/update.sql",
+    "test": "/app/sql/test.sql",
+}
+
+# Fixed: Path Traversal + SQL Injection
 @router.get("/load-sql")
 async def load_sql_file(filepath: str):
     """
-    VULNERABILITY: Path Traversal + SQL Injection
-    Attacker can read arbitrary files and execute SQL
+    Fixed: Path Traversal + SQL Injection - Using whitelist of allowed SQL file identifiers.
+    The filepath parameter must be a whitelisted identifier, not an arbitrary path.
+    This prevents path traversal attacks while maintaining the ability to execute SQL from files.
     """
     try:
-        with open(filepath, 'r') as f:
+        # Validate filepath against whitelist to prevent path traversal
+        if filepath not in ALLOWED_SQL_FILES:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid SQL file identifier. Allowed identifiers: {', '.join(ALLOWED_SQL_FILES.keys())}"
+            )
+
+        # Get the actual safe file path from whitelist
+        actual_path = ALLOWED_SQL_FILES[filepath]
+
+        with open(actual_path, 'r') as f:
             sql_content = f.read()
 
         cursor = db_conn.cursor()
         cursor.execute(sql_content)
         return {"message": "SQL executed", "file": filepath}
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
