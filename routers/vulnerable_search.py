@@ -8,6 +8,9 @@ import sqlite3
 import subprocess
 import os
 import xml.etree.ElementTree as ET
+import ast
+import operator
+from string import Template
 
 router = APIRouter(prefix="/vulnerable/search", tags=["vulnerable-search"])
 
@@ -142,30 +145,82 @@ async def parse_xml(xml_data: str):
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-# VULNERABILITY: Template Injection
+# Safe expression evaluator for mathematical operations
+def safe_eval_expr(expr: str):
+    """
+    Safely evaluate mathematical expressions using AST parsing.
+    Only allows basic arithmetic operations: +, -, *, /, **, %.
+    Prevents arbitrary code execution.
+    """
+    # Whitelist of allowed operations
+    allowed_operators = {
+        ast.Add: operator.add,
+        ast.Sub: operator.sub,
+        ast.Mult: operator.mul,
+        ast.Div: operator.truediv,
+        ast.Pow: operator.pow,
+        ast.Mod: operator.mod,
+        ast.USub: operator.neg,
+        ast.UAdd: operator.pos,
+    }
+
+    def eval_node(node):
+        if isinstance(node, ast.Constant):  # Python 3.8+
+            return node.value
+        elif isinstance(node, ast.Num):  # Fallback for older Python
+            return node.n
+        elif isinstance(node, ast.BinOp):
+            left = eval_node(node.left)
+            right = eval_node(node.right)
+            op_type = type(node.op)
+            if op_type not in allowed_operators:
+                raise ValueError(f"Operator {op_type.__name__} not allowed")
+            return allowed_operators[op_type](left, right)
+        elif isinstance(node, ast.UnaryOp):
+            operand = eval_node(node.operand)
+            op_type = type(node.op)
+            if op_type not in allowed_operators:
+                raise ValueError(f"Operator {op_type.__name__} not allowed")
+            return allowed_operators[op_type](operand)
+        else:
+            raise ValueError(f"Unsupported expression type: {type(node).__name__}")
+
+    try:
+        tree = ast.parse(expr, mode='eval')
+        return eval_node(tree.body)
+    except SyntaxError as e:
+        raise ValueError(f"Invalid expression syntax: {e}")
+
+# FIXED: Template Injection
 @router.get("/render")
 async def render_template(template: str):
     """
-    VULNERABILITY: Server-Side Template Injection (SSTI)
-    Attacker can use: {{7*7}} or {{config.items()}}
+    FIXED: Server-Side Template Injection (SSTI)
+    Uses string.Template for safe template rendering.
+    Only supports variable substitution ($var or ${var}), no code execution.
+    Previous vulnerability allowed arbitrary code execution via eval().
     """
     try:
-        # Using eval is extremely dangerous
-        result = eval(f"f'{template}'")
+        # Using string.Template for safe template rendering
+        # This only allows variable substitution, no code execution
+        tmpl = Template(template)
+        # Render with empty context - user can only use template syntax, not execute code
+        result = tmpl.safe_substitute()
         return {"rendered": result}
     except Exception as e:
         return {"error": str(e)}
 
-# VULNERABILITY: Code Injection
+# FIXED: Code Injection
 @router.post("/calculate")
 async def calculate(expression: str):
     """
-    VULNERABILITY: Code Injection via eval
-    Attacker can execute arbitrary Python code
-    Example: __import__('os').system('cat /etc/passwd')
+    FIXED: Code Injection via eval
+    Uses safe expression evaluator that only allows mathematical operations.
+    Supports: +, -, *, /, **, % and numbers.
+    Previous vulnerability allowed arbitrary code execution via eval().
     """
     try:
-        result = eval(expression)
+        result = safe_eval_expr(expression)
         return {"expression": expression, "result": result}
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
