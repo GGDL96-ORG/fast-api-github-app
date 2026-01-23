@@ -8,6 +8,7 @@ import sqlite3
 import subprocess
 import os
 import xml.etree.ElementTree as ET
+import re
 
 router = APIRouter(prefix="/vulnerable/search", tags=["vulnerable-search"])
 
@@ -66,35 +67,44 @@ async def admin_login(username: str, password: str):
         return {"message": "Login successful", "user": username}
     raise HTTPException(status_code=401, detail="Invalid credentials")
 
-# VULNERABILITY: Command Injection
+# FIXED: Command Injection prevented with input validation and shell=False
 @router.get("/ping")
 async def ping_host(host: str):
     """
-    VULNERABILITY: Command Injection - User input passed directly to shell
-    Attacker can use: 8.8.8.8; cat /etc/passwd
+    FIXED: Command Injection prevented by using shell=False and input validation
+    User input is validated against hostname/IP pattern before execution
     """
-    # Directly using user input in shell command
-    command = f"ping -c 4 {host}"
+    # Validate host input to prevent command injection
+    if not re.match(r'^[a-zA-Z0-9.\-]+$', host):
+        raise HTTPException(status_code=400, detail="Invalid host format")
+
+    # Use list format with shell=False to prevent command injection
+    command = ["ping", "-c", "4", host]
     try:
-        result = subprocess.run(command, shell=True, capture_output=True, text=True, timeout=5)
+        result = subprocess.run(command, shell=False, capture_output=True, text=True, timeout=5)
         return {
-            "command": command,
+            "command": " ".join(command),
             "output": result.stdout,
             "errors": result.stderr
         }
     except Exception as e:
         return {"error": str(e)}
 
-# VULNERABILITY: OS Command Injection via file operations
+# FIXED: OS Command Injection prevented with input validation and shell=False
 @router.get("/backup")
 async def backup_file(filename: str):
     """
-    VULNERABILITY: Command Injection through file operations
-    Attacker can inject: file.txt && rm -rf /
+    FIXED: Command Injection prevented by using shell=False and input validation
+    User input is validated to prevent shell metacharacters
     """
-    command = f"tar -czf backup.tar.gz {filename}"
-    result = subprocess.run(command, shell=True, capture_output=True, text=True)
-    return {"command": command, "status": result.returncode}
+    # Validate filename to prevent command injection
+    if not re.match(r'^[a-zA-Z0-9._\-/]+$', filename):
+        raise HTTPException(status_code=400, detail="Invalid filename format")
+
+    # Use list format with shell=False to prevent command injection
+    command = ["tar", "-czf", "backup.tar.gz", filename]
+    result = subprocess.run(command, shell=False, capture_output=True, text=True)
+    return {"command": " ".join(command), "status": result.returncode}
 
 # VULNERABILITY: LDAP Injection
 @router.get("/ldap/search")
