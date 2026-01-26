@@ -36,30 +36,26 @@ def init_db():
 
 db_conn = init_db()
 
-# VULNERABILITY: SQL Injection via string concatenation
 @router.get("/products")
 async def search_products(name: str):
     """
-    VULNERABILITY: SQL Injection - User input directly concatenated into SQL query
-    Attacker can use: ' OR '1'='1 to bypass filters
+    Search products by name using parameterized query to prevent SQL injection
     """
     cursor = db_conn.cursor()
-    # Vulnerable query - string concatenation
-    query = f"SELECT * FROM products WHERE name LIKE '%{name}%'"
-    cursor.execute(query)
+    # Secure query - parameterized to prevent SQL injection
+    query = "SELECT * FROM products WHERE name LIKE ?"
+    cursor.execute(query, (f'%{name}%',))
     results = cursor.fetchall()
     return {"query": query, "results": results}
 
-# VULNERABILITY: SQL Injection with authentication bypass
 @router.get("/admin/login")
 async def admin_login(username: str, password: str):
     """
-    VULNERABILITY: SQL Injection in authentication
-    Attacker can use: admin' -- to bypass password check
+    Admin login using parameterized query to prevent SQL injection
     """
     cursor = db_conn.cursor()
-    query = f"SELECT * FROM products WHERE name='{username}' AND price='{password}'"
-    cursor.execute(query)
+    query = "SELECT * FROM products WHERE name=? AND price=?"
+    cursor.execute(query, (username, password))
     result = cursor.fetchone()
 
     if result:
