@@ -7,6 +7,7 @@ from pydantic import BaseModel
 import hashlib
 import base64
 import pickle
+import io
 import os
 
 router = APIRouter(prefix="/vulnerable/data", tags=["vulnerable-data"])
@@ -93,16 +94,49 @@ async def secure_encrypt(data: str):
     encrypted = weak_encrypt(data, ENCRYPTION_KEY)
     return {"encrypted": encrypted, "key_hint": "Check the source code"}
 
-# VULNERABILITY: Insecure deserialization
+class RestrictedUnpickler(pickle.Unpickler):
+    """
+    Restricted unpickler that only allows safe, whitelisted classes.
+    Prevents arbitrary code execution by rejecting unauthorized classes.
+    """
+    # Whitelist of safe classes that can be deserialized
+    SAFE_CLASSES = {
+        ('builtins', 'dict'),
+        ('builtins', 'list'),
+        ('builtins', 'tuple'),
+        ('builtins', 'set'),
+        ('builtins', 'frozenset'),
+        ('builtins', 'int'),
+        ('builtins', 'float'),
+        ('builtins', 'str'),
+        ('builtins', 'bytes'),
+        ('builtins', 'bytearray'),
+        ('builtins', 'bool'),
+        ('builtins', 'complex'),
+        ('datetime', 'datetime'),
+        ('datetime', 'date'),
+        ('datetime', 'time'),
+        ('datetime', 'timedelta'),
+        ('decimal', 'Decimal'),
+    }
+
+    def find_class(self, module, name):
+        """Override to restrict which classes can be deserialized."""
+        if (module, name) in self.SAFE_CLASSES:
+            return super().find_class(module, name)
+        raise pickle.UnpicklingError(
+            f"Class {module}.{name} is not allowed for security reasons"
+        )
+
 @router.post("/deserialize")
 async def deserialize_object(data: str):
     """
-    VULNERABILITY: Insecure deserialization using pickle
-    Can lead to arbitrary code execution
+    Deserialize objects using a restricted pickle loader.
+    Only allows whitelisted safe classes to prevent arbitrary code execution.
     """
     try:
         decoded = base64.b64decode(data)
-        obj = pickle.loads(decoded)
+        obj = RestrictedUnpickler(io.BytesIO(decoded)).load()
         return {"result": str(obj)}
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
