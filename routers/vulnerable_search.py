@@ -8,6 +8,8 @@ import sqlite3
 import subprocess
 import os
 import xml.etree.ElementTree as ET
+from asteval import Interpreter
+from jinja2.sandbox import SandboxedEnvironment
 
 router = APIRouter(prefix="/vulnerable/search", tags=["vulnerable-search"])
 
@@ -142,30 +144,33 @@ async def parse_xml(xml_data: str):
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-# VULNERABILITY: Template Injection
+# FIXED: Template Injection - Now uses Jinja2 sandboxed environment
 @router.get("/render")
 async def render_template(template: str):
     """
-    VULNERABILITY: Server-Side Template Injection (SSTI)
-    Attacker can use: {{7*7}} or {{config.items()}}
+    FIXED: Server-Side Template Injection (SSTI) - Now uses Jinja2 SandboxedEnvironment
+    Sandboxed environment prevents access to dangerous functions and attributes
     """
     try:
-        # Using eval is extremely dangerous
-        result = eval(f"f'{template}'")
+        # Using Jinja2 sandboxed environment for safe template rendering
+        env = SandboxedEnvironment()
+        template_obj = env.from_string(template)
+        result = template_obj.render()
         return {"rendered": result}
     except Exception as e:
         return {"error": str(e)}
 
-# VULNERABILITY: Code Injection
+# FIXED: Code Injection - Now uses asteval for safe expression evaluation
 @router.post("/calculate")
 async def calculate(expression: str):
     """
-    VULNERABILITY: Code Injection via eval
-    Attacker can execute arbitrary Python code
-    Example: __import__('os').system('cat /etc/passwd')
+    FIXED: Code Injection via eval - Now uses asteval for safe mathematical evaluation
+    asteval safely evaluates mathematical expressions without allowing arbitrary code execution
     """
     try:
-        result = eval(expression)
+        # Using asteval for safe mathematical expression evaluation
+        aeval = Interpreter()
+        result = aeval(expression)
         return {"expression": expression, "result": result}
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
