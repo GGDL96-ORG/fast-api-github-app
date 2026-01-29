@@ -85,16 +85,16 @@ async def ping_host(host: str):
     except Exception as e:
         return {"error": str(e)}
 
-# VULNERABILITY: OS Command Injection via file operations
+# REMEDIATED: OS Command Injection via file operations
 @router.get("/backup")
 async def backup_file(filename: str):
     """
-    VULNERABILITY: Command Injection through file operations
-    Attacker can inject: file.txt && rm -rf /
+    REMEDIATED: Command Injection through file operations has been fixed.
+    Using subprocess with list arguments (no shell=True) prevents injection attacks.
     """
-    command = f"tar -czf backup.tar.gz {filename}"
-    result = subprocess.run(command, shell=True, capture_output=True, text=True)
-    return {"command": command, "status": result.returncode}
+    command_args = ["tar", "-czf", "backup.tar.gz", filename]
+    result = subprocess.run(command_args, capture_output=True, text=True)
+    return {"command": ' '.join(command_args), "status": result.returncode}
 
 # VULNERABILITY: LDAP Injection
 @router.get("/ldap/search")
