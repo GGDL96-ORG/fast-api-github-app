@@ -73,12 +73,12 @@ async def ping_host(host: str):
     VULNERABILITY: Command Injection - User input passed directly to shell
     Attacker can use: 8.8.8.8; cat /etc/passwd
     """
-    # Directly using user input in shell command
-    command = f"ping -c 4 {host}"
+    # Using parameterized command to prevent injection
+    command = ["ping", "-c", "4", host]
     try:
-        result = subprocess.run(command, shell=True, capture_output=True, text=True, timeout=5)
+        result = subprocess.run(command, capture_output=True, text=True, timeout=5)
         return {
-            "command": command,
+            "command": " ".join(command),
             "output": result.stdout,
             "errors": result.stderr
         }
