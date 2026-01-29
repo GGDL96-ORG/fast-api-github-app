@@ -44,9 +44,9 @@ async def search_products(name: str):
     Attacker can use: ' OR '1'='1 to bypass filters
     """
     cursor = db_conn.cursor()
-    # Vulnerable query - string concatenation
-    query = f"SELECT * FROM products WHERE name LIKE '%{name}%'"
-    cursor.execute(query)
+    # Secure query - parameterized to prevent SQL injection
+    query = "SELECT * FROM products WHERE name LIKE ?"
+    cursor.execute(query, (f'%{name}%',))
     results = cursor.fetchall()
     return {"query": query, "results": results}
 
