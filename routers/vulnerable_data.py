@@ -7,6 +7,7 @@ from pydantic import BaseModel
 import hashlib
 import base64
 import pickle
+import io
 import os
 
 router = APIRouter(prefix="/vulnerable/data", tags=["vulnerable-data"])
@@ -93,16 +94,43 @@ async def secure_encrypt(data: str):
     encrypted = weak_encrypt(data, ENCRYPTION_KEY)
     return {"encrypted": encrypted, "key_hint": "Check the source code"}
 
+# RestrictedUnpickler: Only allows safe built-in types
+class RestrictedUnpickler(pickle.Unpickler):
+    """
+    Restricted unpickler that only allows safe built-in types.
+    Prevents arbitrary code execution by rejecting dangerous reduce operations
+    and limiting allowed types to built-in primitives.
+    """
+    safe_builtins = {
+        'dict', 'list', 'tuple', 'set', 'frozenset',
+        'str', 'bytes', 'bytearray',
+        'int', 'float', 'complex', 'bool',
+        'NoneType', 'type(None)'
+    }
+
+    def find_class(self, module, name):
+        """Only allow safe built-in types."""
+        # Only allow builtins module
+        if module == "builtins" and name in self.safe_builtins:
+            return getattr(__builtins__, name)
+        # Reject all other modules/classes
+        raise pickle.UnpicklingError(f"Global '{module}.{name}' is not allowed for security reasons")
+
+def restricted_loads(data):
+    """Safely deserialize pickle data using RestrictedUnpickler."""
+    return RestrictedUnpickler(io.BytesIO(data)).load()
+
 # VULNERABILITY: Insecure deserialization
 @router.post("/deserialize")
 async def deserialize_object(data: str):
     """
-    VULNERABILITY: Insecure deserialization using pickle
-    Can lead to arbitrary code execution
+    Deserialization endpoint with security restrictions.
+    Uses RestrictedUnpickler to prevent arbitrary code execution
+    by only allowing safe built-in types.
     """
     try:
         decoded = base64.b64decode(data)
-        obj = pickle.loads(decoded)
+        obj = restricted_loads(decoded)
         return {"result": str(obj)}
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
