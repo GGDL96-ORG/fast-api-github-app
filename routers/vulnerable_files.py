@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, UploadFile, File
 from fastapi.responses import FileResponse
 import os
 import shutil
+import tempfile
 from typing import Optional
 
 router = APIRouter(prefix="/vulnerable/files", tags=["vulnerable-files"])
@@ -69,7 +70,8 @@ async def upload_script(file: UploadFile = File(...)):
     VULNERABILITY: Allows uploading executable files
     Attacker can upload .php, .py, .sh files and execute them
     """
-    file_path = f"/tmp/{file.filename}"
+    temp_dir = tempfile.mkdtemp()
+    file_path = os.path.join(temp_dir, file.filename)
 
     with open(file_path, "wb") as buffer:
         content = await file.read()
