@@ -6,9 +6,25 @@ from fastapi import APIRouter, HTTPException, UploadFile, File
 from fastapi.responses import FileResponse
 import os
 import shutil
+import tempfile
+import atexit
 from typing import Optional
 
 router = APIRouter(prefix="/vulnerable/files", tags=["vulnerable-files"])
+
+# Secure upload directory - created once and shared across all uploads
+SECURE_UPLOAD_DIR = tempfile.mkdtemp(prefix="secure_uploads_")
+
+def _cleanup_upload_dir():
+    """Clean up the secure upload directory on application shutdown."""
+    try:
+        if os.path.exists(SECURE_UPLOAD_DIR):
+            shutil.rmtree(SECURE_UPLOAD_DIR)
+    except Exception:
+        pass  # Best effort cleanup
+
+# Register cleanup handler
+atexit.register(_cleanup_upload_dir)
 
 # VULNERABILITY: Path Traversal
 @router.get("/read")
@@ -47,10 +63,9 @@ async def upload_file(file: UploadFile = File(...)):
     - No malware scanning
     - Files stored in web-accessible directory
     """
-    upload_dir = "/tmp/uploads"
-    os.makedirs(upload_dir, exist_ok=True)
-
-    file_path = os.path.join(upload_dir, file.filename)
+    # Use secure shared upload directory with unique filename to avoid collisions
+    unique_filename = f"{os.urandom(16).hex()}_{file.filename}"
+    file_path = os.path.join(SECURE_UPLOAD_DIR, unique_filename)
 
     with open(file_path, "wb") as buffer:
         content = await file.read()
