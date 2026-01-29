@@ -8,6 +8,7 @@ import sqlite3
 import subprocess
 import os
 import xml.etree.ElementTree as ET
+from simpleeval import simple_eval
 
 router = APIRouter(prefix="/vulnerable/search", tags=["vulnerable-search"])
 
@@ -165,7 +166,7 @@ async def calculate(expression: str):
     Example: __import__('os').system('cat /etc/passwd')
     """
     try:
-        result = eval(expression)
+        result = simple_eval(expression)
         return {"expression": expression, "result": result}
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
