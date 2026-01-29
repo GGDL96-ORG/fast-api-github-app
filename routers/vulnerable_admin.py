@@ -11,6 +11,7 @@ from typing import Optional
 import requests
 import jwt
 import hashlib
+import secrets
 from datetime import datetime, timedelta
 
 router = APIRouter(prefix="/vulnerable/admin", tags=["vulnerable-admin"])
@@ -66,7 +67,7 @@ async def create_session(user_id: str):
     VULNERABILITY: Session fixation - Accepts user-provided session ID
     Attacker can set their own session ID
     """
-    session_id = hashlib.md5(user_id.encode()).hexdigest()
+    session_id = secrets.token_hex(16)
     active_sessions[session_id] = user_id
     return {"session_id": session_id}
 
