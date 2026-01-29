@@ -8,6 +8,7 @@ import sqlite3
 import subprocess
 import os
 import xml.etree.ElementTree as ET
+import ast
 
 router = APIRouter(prefix="/vulnerable/search", tags=["vulnerable-search"])
 
@@ -156,6 +157,35 @@ async def render_template(template: str):
     except Exception as e:
         return {"error": str(e)}
 
+def safe_eval_arithmetic(expression: str):
+    """
+    Safely evaluate arithmetic expressions by validating the AST.
+    Only allows arithmetic operations, numbers, and basic math functions.
+    """
+    # Parse the expression into an AST
+    try:
+        node = ast.parse(expression, mode='eval')
+    except SyntaxError:
+        raise ValueError("Invalid expression syntax")
+
+    # Define allowed node types for safe arithmetic evaluation
+    allowed_nodes = (
+        ast.Expression, ast.Expr, ast.BinOp, ast.UnaryOp,
+        ast.Add, ast.Sub, ast.Mult, ast.Div, ast.FloorDiv, ast.Mod, ast.Pow,
+        ast.UAdd, ast.USub,
+        ast.Num, ast.Constant,  # For numbers
+    )
+
+    # Walk the AST and verify all nodes are allowed
+    for ast_node in ast.walk(node):
+        if not isinstance(ast_node, allowed_nodes):
+            raise ValueError(f"Unsafe operation: {ast_node.__class__.__name__}")
+
+    # Compile and evaluate with restricted namespace
+    code = compile(node, '<string>', 'eval')
+    return eval(code, {"__builtins__": {}}, {})
+
+
 # VULNERABILITY: Code Injection
 @router.post("/calculate")
 async def calculate(expression: str):
@@ -165,7 +195,7 @@ async def calculate(expression: str):
     Example: __import__('os').system('cat /etc/passwd')
     """
     try:
-        result = eval(expression)
+        result = safe_eval_arithmetic(expression)
         return {"expression": expression, "result": result}
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
