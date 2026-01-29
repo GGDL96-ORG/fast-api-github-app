@@ -92,8 +92,9 @@ async def backup_file(filename: str):
     VULNERABILITY: Command Injection through file operations
     Attacker can inject: file.txt && rm -rf /
     """
-    command = f"tar -czf backup.tar.gz {filename}"
-    result = subprocess.run(command, shell=True, capture_output=True, text=True)
+    command_args = ["tar", "-czf", "backup.tar.gz", filename]
+    result = subprocess.run(command_args, capture_output=True, text=True)
+    command = " ".join(command_args)
     return {"command": command, "status": result.returncode}
 
 # VULNERABILITY: LDAP Injection
