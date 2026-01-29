@@ -8,6 +8,7 @@ import sqlite3
 import subprocess
 import os
 import xml.etree.ElementTree as ET
+from jinja2.sandbox import SandboxedEnvironment
 
 router = APIRouter(prefix="/vulnerable/search", tags=["vulnerable-search"])
 
@@ -146,12 +147,14 @@ async def parse_xml(xml_data: str):
 @router.get("/render")
 async def render_template(template: str):
     """
-    VULNERABILITY: Server-Side Template Injection (SSTI)
-    Attacker can use: {{7*7}} or {{config.items()}}
+    Template rendering endpoint using sandboxed Jinja2 environment.
+    Safely evaluates templates while preventing arbitrary code execution.
     """
     try:
-        # Using eval is extremely dangerous
-        result = eval(f"f'{template}'")
+        # Safe: Use Jinja2 sandboxed environment for template evaluation
+        env = SandboxedEnvironment()
+        jinja_template = env.from_string(template)
+        result = jinja_template.render()
         return {"rendered": result}
     except Exception as e:
         return {"error": str(e)}
