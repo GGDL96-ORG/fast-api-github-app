@@ -66,7 +66,7 @@ async def create_session(user_id: str):
     VULNERABILITY: Session fixation - Accepts user-provided session ID
     Attacker can set their own session ID
     """
-    session_id = hashlib.md5(user_id.encode()).hexdigest()
+    session_id = hashlib.sha256(user_id.encode()).hexdigest()
     active_sessions[session_id] = user_id
     return {"session_id": session_id}
 
