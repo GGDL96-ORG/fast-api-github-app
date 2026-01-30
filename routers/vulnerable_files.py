@@ -105,15 +105,15 @@ async def extract_zip(filename: str, destination: str = "/tmp"):
 @router.post("/create-temp")
 async def create_temp_file(content: str):
     """
-    VULNERABILITY: Predictable temporary file names
-    Race condition vulnerability (TOCTOU)
+    REMEDIATED: Fixed predictable temporary file vulnerability
+    Uses secure tempfile.mkstemp() for unpredictable names and safe file handling
     """
     import tempfile
 
-    # Predictable file name
-    temp_file = f"/tmp/tempfile_{os.getpid()}.txt"
+    # Secure temporary file creation with unpredictable name
+    fd, temp_file = tempfile.mkstemp(suffix=".txt", text=True)
 
-    with open(temp_file, 'w') as f:
+    with os.fdopen(fd, 'w') as f:
         f.write(content)
 
     return {"path": temp_file, "content": content}
