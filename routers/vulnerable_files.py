@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, UploadFile, File
 from fastapi.responses import FileResponse
 import os
 import shutil
+import tempfile
 from typing import Optional
 
 router = APIRouter(prefix="/vulnerable/files", tags=["vulnerable-files"])
@@ -85,7 +86,7 @@ async def upload_script(file: UploadFile = File(...)):
 
 # VULNERABILITY: Zip Slip
 @router.post("/extract-zip")
-async def extract_zip(filename: str, destination: str = "/tmp"):
+async def extract_zip(filename: str, destination: str = tempfile.gettempdir()):
     """
     VULNERABILITY: Zip Slip - No validation of extracted file paths
     Malicious zip can contain files with paths like ../../etc/cron.d/malicious
