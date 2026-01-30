@@ -8,8 +8,100 @@ import sqlite3
 import subprocess
 import os
 import xml.etree.ElementTree as ET
+import ast
+import operator
+import math
 
 router = APIRouter(prefix="/vulnerable/search", tags=["vulnerable-search"])
+
+# Safe math expression evaluator
+def safe_eval_expression(expr: str):
+    """
+    Safely evaluate mathematical expressions by parsing AST and allowing only safe operations.
+    Prevents code injection while supporting arithmetic, comparison, and common math functions.
+    """
+    # Define allowed operations
+    safe_operators = {
+        ast.Add: operator.add,
+        ast.Sub: operator.sub,
+        ast.Mult: operator.mul,
+        ast.Div: operator.truediv,
+        ast.FloorDiv: operator.floordiv,
+        ast.Mod: operator.mod,
+        ast.Pow: operator.pow,
+        ast.USub: operator.neg,
+        ast.UAdd: operator.pos,
+    }
+
+    # Define allowed comparison operations
+    safe_comparisons = {
+        ast.Eq: operator.eq,
+        ast.NotEq: operator.ne,
+        ast.Lt: operator.lt,
+        ast.LtE: operator.le,
+        ast.Gt: operator.gt,
+        ast.GtE: operator.ge,
+    }
+
+    # Define allowed functions
+    safe_functions = {
+        'abs': abs,
+        'max': max,
+        'min': min,
+        'round': round,
+        'sum': sum,
+        'pow': pow,
+        'sqrt': math.sqrt,
+        'ceil': math.ceil,
+        'floor': math.floor,
+    }
+
+    def eval_node(node):
+        if isinstance(node, ast.Num):  # Number (Python 3.7 and earlier)
+            return node.n
+        elif isinstance(node, ast.Constant):  # Constant (Python 3.8+)
+            if isinstance(node.value, (int, float)):
+                return node.value
+            raise ValueError(f"Unsupported constant type: {type(node.value)}")
+        elif isinstance(node, ast.BinOp):  # Binary operation
+            if type(node.op) not in safe_operators:
+                raise ValueError(f"Unsupported operator: {type(node.op).__name__}")
+            left = eval_node(node.left)
+            right = eval_node(node.right)
+            return safe_operators[type(node.op)](left, right)
+        elif isinstance(node, ast.UnaryOp):  # Unary operation
+            if type(node.op) not in safe_operators:
+                raise ValueError(f"Unsupported unary operator: {type(node.op).__name__}")
+            operand = eval_node(node.operand)
+            return safe_operators[type(node.op)](operand)
+        elif isinstance(node, ast.Compare):  # Comparison
+            if len(node.ops) != 1 or len(node.comparators) != 1:
+                raise ValueError("Only simple comparisons are supported")
+            if type(node.ops[0]) not in safe_comparisons:
+                raise ValueError(f"Unsupported comparison: {type(node.ops[0]).__name__}")
+            left = eval_node(node.left)
+            right = eval_node(node.comparators[0])
+            return safe_comparisons[type(node.ops[0])](left, right)
+        elif isinstance(node, ast.Call):  # Function call
+            if not isinstance(node.func, ast.Name):
+                raise ValueError("Only simple function calls are supported")
+            func_name = node.func.id
+            if func_name not in safe_functions:
+                raise ValueError(f"Function '{func_name}' is not allowed")
+            args = [eval_node(arg) for arg in node.args]
+            return safe_functions[func_name](*args)
+        elif isinstance(node, ast.List):  # List literal
+            return [eval_node(item) for item in node.elts]
+        elif isinstance(node, ast.Tuple):  # Tuple literal
+            return tuple(eval_node(item) for item in node.elts)
+        else:
+            raise ValueError(f"Unsupported expression type: {type(node).__name__}")
+
+    try:
+        parsed = ast.parse(expr, mode='eval')
+        return eval_node(parsed.body)
+    except SyntaxError as e:
+        raise ValueError(f"Invalid expression syntax: {e}")
 
 # Initialize SQLite database
 def init_db():
@@ -165,7 +257,7 @@ async def calculate(expression: str):
     Example: __import__('os').system('cat /etc/passwd')
     """
     try:
-        result = eval(expression)
+        result = safe_eval_expression(expression)
         return {"expression": expression, "result": result}
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
