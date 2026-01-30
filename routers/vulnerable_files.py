@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, UploadFile, File
 from fastapi.responses import FileResponse
 import os
 import shutil
+import tempfile
 from typing import Optional
 
 router = APIRouter(prefix="/vulnerable/files", tags=["vulnerable-files"])
@@ -62,24 +63,50 @@ async def upload_file(file: UploadFile = File(...)):
         "message": "File uploaded successfully"
     }
 
-# VULNERABILITY: File upload with arbitrary extension
+# SECURED: File upload with validation and secure temporary file handling
 @router.post("/upload-script")
 async def upload_script(file: UploadFile = File(...)):
     """
-    VULNERABILITY: Allows uploading executable files
-    Attacker can upload .php, .py, .sh files and execute them
+    SECURED: File upload with proper validation and secure temp file handling
+    - Validates filename to prevent path traversal
+    - Uses secure temporary file creation (prevents race conditions)
+    - Restricts file permissions to owner-only
+    - Validates file types
     """
-    file_path = f"/tmp/{file.filename}"
+    import re
 
-    with open(file_path, "wb") as buffer:
+    # Validate filename to prevent path traversal
+    if not file.filename or not re.match(r'^[a-zA-Z0-9_.-]+$', file.filename):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid filename. Only alphanumeric characters, dots, hyphens, and underscores allowed."
+        )
+
+    # Validate file extension (whitelist approach)
+    allowed_extensions = {'.txt', '.json', '.csv', '.log'}
+    file_ext = os.path.splitext(file.filename)[1].lower()
+    if file_ext not in allowed_extensions:
+        raise HTTPException(
+            status_code=400,
+            detail=f"File type not allowed. Allowed types: {', '.join(allowed_extensions)}"
+        )
+
+    # Use secure temporary file with suffix from validated filename
+    with tempfile.NamedTemporaryFile(mode='wb', delete=False, suffix=file_ext) as temp_file:
         content = await file.read()
-        buffer.write(content)
 
-    # Make file executable
-    os.chmod(file_path, 0o777)
+        # Validate file size (e.g., 10MB limit)
+        if len(content) > 10 * 1024 * 1024:
+            raise HTTPException(status_code=400, detail="File too large. Maximum size: 10MB")
+
+        temp_file.write(content)
+        file_path = temp_file.name
+
+    # Set secure file permissions (owner read/write only)
+    os.chmod(file_path, 0o600)
 
     return {
-        "message": "Script uploaded and made executable",
+        "message": "File uploaded securely",
         "path": file_path
     }
 
