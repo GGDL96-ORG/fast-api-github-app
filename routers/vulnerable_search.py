@@ -70,15 +70,15 @@ async def admin_login(username: str, password: str):
 @router.get("/ping")
 async def ping_host(host: str):
     """
-    VULNERABILITY: Command Injection - User input passed directly to shell
-    Attacker can use: 8.8.8.8; cat /etc/passwd
+    FIXED: Command injection prevented by using subprocess with argument list.
+    Shell interpretation is disabled, preventing injection attacks.
     """
-    # Directly using user input in shell command
-    command = f"ping -c 4 {host}"
+    # Using subprocess with argument list to prevent shell injection
+    command = ["ping", "-c", "4", host]
     try:
-        result = subprocess.run(command, shell=True, capture_output=True, text=True, timeout=5)
+        result = subprocess.run(command, capture_output=True, text=True, timeout=5)
         return {
-            "command": command,
+            "command": " ".join(command),
             "output": result.stdout,
             "errors": result.stderr
         }
