@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, UploadFile, File
 from fastapi.responses import FileResponse
 import os
 import shutil
+import tempfile
 from typing import Optional
 
 router = APIRouter(prefix="/vulnerable/files", tags=["vulnerable-files"])
@@ -155,7 +156,7 @@ async def read_secure_file(filename: str):
     VULNERABILITY: Follows symbolic links
     Attacker can create symlink to sensitive files
     """
-    base_dir = "/tmp/safe_files"
+    base_dir = os.path.join(tempfile.gettempdir(), "safe_files")
     file_path = os.path.join(base_dir, filename)
 
     # Vulnerable - follows symlinks
