@@ -8,6 +8,7 @@ import sqlite3
 import subprocess
 import os
 import xml.etree.ElementTree as ET
+from jinja2.sandbox import SandboxedEnvironment
 
 router = APIRouter(prefix="/vulnerable/search", tags=["vulnerable-search"])
 
@@ -150,8 +151,10 @@ async def render_template(template: str):
     Attacker can use: {{7*7}} or {{config.items()}}
     """
     try:
-        # Using eval is extremely dangerous
-        result = eval(f"f'{template}'")
+        # Use Jinja2 SandboxedEnvironment to safely render templates
+        env = SandboxedEnvironment(autoescape=True)
+        jinja_template = env.from_string(template)
+        result = jinja_template.render()
         return {"rendered": result}
     except Exception as e:
         return {"error": str(e)}
