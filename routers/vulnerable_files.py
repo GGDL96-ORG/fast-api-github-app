@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, UploadFile, File
 from fastapi.responses import FileResponse
 import os
 import shutil
+import tempfile
 from typing import Optional
 
 router = APIRouter(prefix="/vulnerable/files", tags=["vulnerable-files"])
@@ -47,7 +48,7 @@ async def upload_file(file: UploadFile = File(...)):
     - No malware scanning
     - Files stored in web-accessible directory
     """
-    upload_dir = "/tmp/uploads"
+    upload_dir = os.path.join(tempfile.gettempdir(), "uploads")
     os.makedirs(upload_dir, exist_ok=True)
 
     file_path = os.path.join(upload_dir, file.filename)
