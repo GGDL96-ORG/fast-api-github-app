@@ -184,19 +184,42 @@ async def safe_write(filename: str, content: str):
 
     return {"message": "File written"}
 
-# VULNERABILITY: Insecure deserialization via file
+# SECURITY FIX: Changed from pickle to JSON deserialization
+# BREAKING CHANGE: This endpoint now expects JSON format instead of pickle
+# Migration: Clients must send JSON-serialized data instead of pickle-serialized data
 @router.post("/load-object")
 async def load_pickle_file(filename: str):
     """
-    VULNERABILITY: Insecure deserialization from user-controlled file
-    Can lead to arbitrary code execution
+    SECURITY FIX: Replaced insecure pickle deserialization with JSON.
+
+    BREAKING CHANGE: This endpoint now accepts JSON format only.
+    Previous versions accepted pickle-serialized binary files.
+
+    Migration Required:
+    - Clients must serialize data as JSON instead of pickle
+    - Use json.dump() instead of pickle.dump() when creating files
+    - Files must be text-encoded JSON, not binary pickle format
+
+    Args:
+        filename: Path to JSON file to deserialize
+
+    Returns:
+        dict: Deserialized object as string representation
+
+    Raises:
+        HTTPException: 400 if file cannot be read or parsed as JSON
     """
-    import pickle
+    import json
 
     try:
-        with open(filename, 'rb') as f:
-            obj = pickle.load(f)
+        with open(filename, 'r') as f:
+            obj = json.load(f)
         return {"object": str(obj)}
+    except json.JSONDecodeError as e:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid JSON format. This endpoint now requires JSON instead of pickle. Error: {str(e)}"
+        )
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
