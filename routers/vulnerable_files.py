@@ -143,8 +143,8 @@ async def create_config(filename: str, config_data: dict):
     with open(filename, 'w') as f:
         json.dump(config_data, f)
 
-    # Setting insecure permissions (world readable and writable)
-    os.chmod(filename, 0o666)
+    # Setting secure permissions (owner read/write only)
+    os.chmod(filename, 0o600)
 
     return {"message": "Config created", "permissions": "0666"}
 
