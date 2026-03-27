@@ -155,7 +155,7 @@ async def read_secure_file(filename: str):
     VULNERABILITY: Follows symbolic links
     Attacker can create symlink to sensitive files
     """
-    base_dir = "/tmp/safe_files"
+    base_dir = os.environ.get("SAFE_FILES_DIR", "/var/app/safe_files")
     file_path = os.path.join(base_dir, filename)
 
     # Vulnerable - follows symlinks
