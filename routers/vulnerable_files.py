@@ -85,12 +85,16 @@ async def upload_script(file: UploadFile = File(...)):
 
 # VULNERABILITY: Zip Slip
 @router.post("/extract-zip")
-async def extract_zip(filename: str, destination: str = "/tmp"):
+async def extract_zip(filename: str, destination: Optional[str] = None):
     """
     VULNERABILITY: Zip Slip - No validation of extracted file paths
     Malicious zip can contain files with paths like ../../etc/cron.d/malicious
     """
     import zipfile
+    import tempfile
+
+    if destination is None:
+        destination = tempfile.gettempdir()
 
     try:
         with zipfile.ZipFile(filename, 'r') as zip_ref:
