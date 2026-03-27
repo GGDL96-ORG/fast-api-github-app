@@ -242,9 +242,10 @@ async def parse_xml_config(xml_data: str):
     Can read local files
     """
     import xml.etree.ElementTree as ET
+    import defusedxml.ElementTree as defused_ET
     try:
-        # Vulnerable XML parser
-        root = ET.fromstring(xml_data)
+        # Safe XML parser (defusedxml prevents XXE attacks)
+        root = defused_ET.fromstring(xml_data)
         return {"config": ET.tostring(root).decode()}
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
