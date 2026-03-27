@@ -5,6 +5,7 @@ This module contains intentionally vulnerable code for testing purposes.
 from fastapi import APIRouter, HTTPException, UploadFile, File
 from fastapi.responses import FileResponse
 import os
+import pickle
 import shutil
 from typing import Optional
 
@@ -184,18 +185,34 @@ async def safe_write(filename: str, content: str):
 
     return {"message": "File written"}
 
-# VULNERABILITY: Insecure deserialization via file
+# Allowlist of safe built-in types permitted during pickle deserialization
+_PICKLE_SAFE_BUILTINS = {
+    "builtins": {"dict", "list", "tuple", "set", "frozenset", "str", "bytes",
+                 "int", "float", "bool", "complex", "bytearray"},
+}
+
+
+class _RestrictedUnpickler(pickle.Unpickler):
+    """Unpickler that only allows explicitly allowlisted built-in types."""
+
+    def find_class(self, module, name):
+        allowed = _PICKLE_SAFE_BUILTINS.get(module, set())
+        if name in allowed:
+            return super().find_class(module, name)
+        raise pickle.UnpicklingError(
+            f"Deserialization of {module}.{name} is not permitted"
+        )
+
+
 @router.post("/load-object")
 async def load_pickle_file(filename: str):
     """
-    VULNERABILITY: Insecure deserialization from user-controlled file
-    Can lead to arbitrary code execution
+    Deserializes a pickle file using a restricted unpickler that only permits
+    safe built-in types, preventing arbitrary code execution.
     """
-    import pickle
-
     try:
         with open(filename, 'rb') as f:
-            obj = pickle.load(f)
+            obj = _RestrictedUnpickler(f).load()
         return {"object": str(obj)}
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
