@@ -11,6 +11,7 @@ from typing import Optional
 import requests
 import jwt
 import hashlib
+import secrets
 from datetime import datetime, timedelta
 
 router = APIRouter(prefix="/vulnerable/admin", tags=["vulnerable-admin"])
@@ -45,7 +46,7 @@ async def admin_login(username: str, password: str, response: Response):
         failed_login_attempts[username] = 0
 
         # VULNERABILITY: Predictable session token
-        session_token = hashlib.md5(f"{username}{datetime.now()}".encode()).hexdigest()
+        session_token = secrets.token_hex(32)
         active_sessions[session_token] = username
 
         # VULNERABILITY: Session token in URL
