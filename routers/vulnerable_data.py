@@ -34,8 +34,9 @@ async def register_user(credentials: UserCredentials):
     VULNERABILITY: Using MD5 for password hashing
     MD5 is cryptographically broken and vulnerable to rainbow table attacks
     """
-    # Using MD5 (weak algorithm)
-    hashed_password = hashlib.md5(credentials.password.encode()).hexdigest()
+    # Using PBKDF2-SHA256 with random salt for secure password hashing
+    salt = os.urandom(32)
+    hashed_password = hashlib.pbkdf2_hmac('sha256', credentials.password.encode(), salt, 100000).hex()
 
     passwords_db[credentials.username] = hashed_password
     return {"message": "User registered", "hash": hashed_password}
