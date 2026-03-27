@@ -58,8 +58,8 @@ async def admin_login(username: str, password: str):
     Attacker can use: admin' -- to bypass password check
     """
     cursor = db_conn.cursor()
-    query = f"SELECT * FROM products WHERE name='{username}' AND price='{password}'"
-    cursor.execute(query)
+    query = "SELECT * FROM products WHERE name=? AND price=?"
+    cursor.execute(query, (username, password))
     result = cursor.fetchone()
 
     if result:
