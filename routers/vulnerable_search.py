@@ -150,8 +150,8 @@ async def render_template(template: str):
     Attacker can use: {{7*7}} or {{config.items()}}
     """
     try:
-        # Using eval is extremely dangerous
-        result = eval(f"f'{template}'")
+        # Return template as a plain string; do not evaluate user input as code
+        result = template
         return {"rendered": result}
     except Exception as e:
         return {"error": str(e)}
