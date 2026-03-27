@@ -69,9 +69,10 @@ async def upload_script(file: UploadFile = File(...)):
     VULNERABILITY: Allows uploading executable files
     Attacker can upload .php, .py, .sh files and execute them
     """
-    file_path = f"/tmp/{file.filename}"
+    import tempfile
+    fd, file_path = tempfile.mkstemp()
 
-    with open(file_path, "wb") as buffer:
+    with os.fdopen(fd, "wb") as buffer:
         content = await file.read()
         buffer.write(content)
 
