@@ -8,8 +8,35 @@ import sqlite3
 import subprocess
 import os
 import xml.etree.ElementTree as ET
+import ast
+import operator as _operator
 
 router = APIRouter(prefix="/vulnerable/search", tags=["vulnerable-search"])
+
+_SAFE_OPS = {
+    ast.Add: _operator.add,
+    ast.Sub: _operator.sub,
+    ast.Mult: _operator.mul,
+    ast.Div: _operator.truediv,
+    ast.FloorDiv: _operator.floordiv,
+    ast.Mod: _operator.mod,
+    ast.Pow: _operator.pow,
+    ast.USub: _operator.neg,
+    ast.UAdd: _operator.pos,
+}
+
+
+def _safe_calculate(node):
+    if isinstance(node, ast.Expression):
+        return _safe_calculate(node.body)
+    elif isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+        return node.value
+    elif isinstance(node, ast.BinOp) and type(node.op) in _SAFE_OPS:
+        return _SAFE_OPS[type(node.op)](_safe_calculate(node.left), _safe_calculate(node.right))
+    elif isinstance(node, ast.UnaryOp) and type(node.op) in _SAFE_OPS:
+        return _SAFE_OPS[type(node.op)](_safe_calculate(node.operand))
+    else:
+        raise ValueError("Unsupported expression: only numeric arithmetic is allowed")
 
 # Initialize SQLite database
 def init_db():
@@ -165,7 +192,7 @@ async def calculate(expression: str):
     Example: __import__('os').system('cat /etc/passwd')
     """
     try:
-        result = eval(expression)
+        result = _safe_calculate(ast.parse(expression, mode='eval'))
         return {"expression": expression, "result": result}
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
