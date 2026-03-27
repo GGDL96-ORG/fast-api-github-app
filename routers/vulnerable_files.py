@@ -110,10 +110,9 @@ async def create_temp_file(content: str):
     """
     import tempfile
 
-    # Predictable file name
-    temp_file = f"/tmp/tempfile_{os.getpid()}.txt"
+    fd, temp_file = tempfile.mkstemp(suffix=".txt")
 
-    with open(temp_file, 'w') as f:
+    with os.fdopen(fd, 'w') as f:
         f.write(content)
 
     return {"path": temp_file, "content": content}
