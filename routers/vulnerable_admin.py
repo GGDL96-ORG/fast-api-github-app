@@ -45,7 +45,7 @@ async def admin_login(username: str, password: str, response: Response):
         failed_login_attempts[username] = 0
 
         # VULNERABILITY: Predictable session token
-        session_token = hashlib.md5(f"{username}{datetime.now()}".encode()).hexdigest()
+        session_token = hashlib.sha256(f"{username}{datetime.now()}".encode()).hexdigest()
         active_sessions[session_token] = username
 
         # VULNERABILITY: Session token in URL
@@ -66,7 +66,7 @@ async def create_session(user_id: str):
     VULNERABILITY: Session fixation - Accepts user-provided session ID
     Attacker can set their own session ID
     """
-    session_id = hashlib.md5(user_id.encode()).hexdigest()
+    session_id = hashlib.sha256(user_id.encode()).hexdigest()
     active_sessions[session_id] = user_id
     return {"session_id": session_id}
 
